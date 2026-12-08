@@ -22,6 +22,7 @@ public sealed class CadPluginApp : IExtensionApplication
     private static readonly List<CommandCallback> _keepAlive = new();
 
     public void Initialize() => Application.Idle += OnFirstIdle;
+        HdmDynamicReactor.Start();
     public void Terminate() { }
 
     private static void OnFirstIdle(object? sender, EventArgs e)
