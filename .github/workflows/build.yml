@@ -11,18 +11,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
-      - name: Build Release
-        run: dotnet build LLAcad.csproj -c Release
-      - name: Package Zip
-        shell: pwsh
+          dotnet-version: 8.0.x
+      - run: dotnet build LLAcad.csproj -c Release
+      - shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist/AutoCAD2024_net48, dist/AutoCAD2025_net8 -Force | Out-Null
-          Copy-Item bin/Release/net48/*.dll dist/AutoCAD2024_net48/
-          Copy-Item bin/Release/net8.0-windows/*.dll dist/AutoCAD2025_net8/
-          Compress-Archive -Path dist/* -DestinationPath LL-autocad.zip -Force
-      - name: Release
-        uses: softprops/action-gh-release@v2
+          cp bin/Release/net48/LLAcad.dll LLAcad_AutoCAD2024.dll
+          cp bin/Release/net8.0-windows/LLAcad.dll LLAcad_AutoCAD2025.dll
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          files: LL-autocad.zip
+          files: |
+            LLAcad_AutoCAD2024.dll
+            LLAcad_AutoCAD2025.dll
