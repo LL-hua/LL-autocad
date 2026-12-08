@@ -24,3 +24,13 @@ namespace System
     }
 }
 #endif
+#if NET48
+namespace System.Collections.Generic
+{
+    internal static class Net48DictExtensions
+    {
+        public static TValue GetValueOrDefault<TKey, TValue>(this IDictionary<TKey, TValue> dict, TKey key, TValue defaultValue = default!)
+            => dict.TryGetValue(key, out var val) ? val : defaultValue;
+    }
+}
+#endif
