@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.ApplicationServices;
-using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
 using Autodesk.AutoCAD.Windows;
 using hengduanmian;
@@ -68,28 +67,117 @@ public sealed class HdmPaletteControl : UserControl
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
 
+        void AddRow(string label, Control ctrl)
+        {
+            int r = root.RowCount++;
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 4, 4) }, 0, r);
+            ctrl.Dock = DockStyle.Fill;
+            ctrl.Margin = new Padding(0, 3, 0, 3);
+            root.Controls.Add(ctrl, 1, r);
+        }
 
-if (doc == null) return;
-try
-{
-SaveUiToConfig();
-string road = _cmbRoad.SelectedItem?.ToString() ?? "主线";
-var calc = _proj.GetCalculatorForRoad(road);
-double k1 = double.TryParse(_txtStartK.Text, out double v1) ? v1 : double.MinValue;
-double k2 = double.TryParse(_txtEndK.Text, out double v2) ? v2 : double.MaxValue;
-var results = _proj.Stations()
-.Where(k => k >= k1 - 1e-4 && k <= k2 + 1e-4)
-.Select(k => calc.CalculateSection(k))
-.ToList();
-if (results.Count == 0) { _lblStatus.Text = "指定桩号范围内没有断面数据！"; return; }
-_lblStatus.Text = $"正在绘制 {results.Count} 个横断面...";
-System.Windows.Forms.Application.DoEvents();
-using (var canvas = new AcadHdmCanvas(doc, _cfg))
-{
-HdmSheetRenderer.RenderAll(canvas, results, _cfg);
+        var btnPick = new Button { Text = "选择 .xlsx 项目文件...", Height = 28 };
+        btnPick.Click += (_, _) => PickExcelFile();
+        root.RowCount++;
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.Controls.Add(btnPick, 0, 0);
+        root.SetColumnSpan(btnPick, 2);
+
+        AddRow("当前文件:", _txtPath);
+        AddRow("选择路线:", _cmbRoad);
+        AddRow("起始桩号:", _txtStartK);
+        AddRow("结束桩号:", _txtEndK);
+
+        _cmbFrame.Items.AddRange(new object[] { "连续竖排(无框)", "A3 横向图框", "A4 横向图框" });
+        _cmbElevDir.Items.AddRange(new object[] { "竖排文字(工程标准)", "横排文字" });
+        _cmbSample.Items.AddRange(new object[] { "对齐设计控制点", "等间距加密采样", "实测地面点" });
+
+        AddRow("图框排版:", _cmbFrame);
+        AddRow("出图比例 1:", _numScale);
+        AddRow("西文字体:", _txtShx);
+        AddRow("大字体:", _txtBig);
+        AddRow("字宽因子:", _numWidthFactor);
+        AddRow("标题字高(mm):", _numTitleH);
+        AddRow("明细字高(mm):", _numDetailH);
+        AddRow("网格水平步距:", _numGridX);
+        AddRow("网格垂直步距:", _numGridY);
+        AddRow("断面垂直间距:", _numGapY);
+        AddRow("图框水平间距:", _numGapFrame);
+        AddRow("高程文字方向:", _cmbElevDir);
+        AddRow("地面高程采样:", _cmbSample);
+
+        var chkPanel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        chkPanel.Controls.AddRange(new Control[] { _chkGrid, _chkTicks, _chkSlope, _chkCross, _chkLayers, _chkMultiCol });
+        int cr = root.RowCount++;
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.Controls.Add(chkPanel, 0, cr);
+        root.SetColumnSpan(chkPanel, 2);
+
+        var btnDraw = new Button { Text = "一键绘制到当前 CAD 图纸", Height = 34, BackColor = Color.FromArgb(0, 120, 215), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+        btnDraw.Click += (_, _) => DrawToCurrentCad();
+        int br = root.RowCount++;
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.Controls.Add(btnDraw, 0, br);
+        root.SetColumnSpan(btnDraw, 2);
+
+        int sr = root.RowCount++;
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.Controls.Add(_lblStatus, 0, sr);
+        root.SetColumnSpan(_lblStatus, 2);
+
+        Controls.Add(root);
+        LoadConfigToUi();
+
+        if (!string.IsNullOrEmpty(_cfg.LastProjectName) && File.Exists(_cfg.LastProjectName))
+            LoadProject(_cfg.LastProjectName);
+    }
+
+    private void LoadConfigToUi()
+    {
+        _txtShx.Text = _cfg.ShxFontName;
+        _txtBig.Text = _cfg.BigFontName;
+        _numWidthFactor.Value = (decimal)Math.Max(0.2, Math.Min(2.0, _cfg.TextWidthFactor));
+        _numScale.Value = (decimal)Math.Max(50, Math.Min(2000, _cfg.ScaleDenominator));
+        _numTitleH.Value = (decimal)Math.Max(1.0, Math.Min(20.0, _cfg.TitlePaperHeightMm));
+        _numDetailH.Value = (decimal)Math.Max(1.0, Math.Min(15.0, _cfg.DetailPaperHeightMm));
+        _numGridX.Value = (decimal)Math.Max(0.5, Math.Min(20.0, _cfg.GridStepX));
+        _numGridY.Value = (decimal)Math.Max(0.2, Math.Min(10.0, _cfg.GridStepY));
+        _numGapY.Value = (decimal)Math.Max(0.5, Math.Min(50.0, _cfg.VerticalGapMeters));
+        _numGapFrame.Value = (decimal)Math.Max(1.0, Math.Min(200.0, _cfg.FrameGapMeters));
+        _cmbFrame.SelectedIndex = (int)_cfg.FrameMode;
+        _cmbElevDir.SelectedIndex = (int)_cfg.ElevOrientation;
+        _cmbSample.SelectedIndex = (int)_cfg.GroundSampleMode;
+        _chkGrid.Checked = _cfg.DrawGrid;
+        _chkTicks.Checked = _cfg.DrawGridTicks;
+        _chkSlope.Checked = _cfg.ShowSlopeRatio;
+        _chkCross.Checked = _cfg.ShowCrossSlope;
+        _chkLayers.Checked = _cfg.ShowLayerAreas;
+        _chkMultiCol.Checked = _cfg.MultiColumnInFrame;
+    }
+
+    private void SaveUiToConfig()
+    {
+        _cfg.ShxFontName = _txtShx.Text.Trim();
+        _cfg.BigFontName = _txtBig.Text.Trim();
+        _cfg.TextWidthFactor = (double)_numWidthFactor.Value;
+        _cfg.ScaleDenominator = (double)_numScale.Value;
+        _cfg.TitlePaperHeightMm = (double)_numTitleH.Value;
+        _cfg.DetailPaperHeightMm = (double)_numDetailH.Value;
+        _cfg.GridStepX = (double)_numGridX.Value;
+        _cfg.GridStepY = (double)_numGridY.Value;
+        _cfg.VerticalGapMeters = (double)_numGapY.Value;
+        _cfg.FrameGapMeters = (double)_numGapFrame.Value;
+        _cfg.FrameMode = (FrameLayoutMode)Math.Max(0, _cmbFrame.SelectedIndex);
+        _cfg.ElevOrientation = (ElevationTextOrientation)Math.Max(0, _cmbElevDir.SelectedIndex);
+        _cfg.GroundSampleMode = (GroundBandSampleMode)Math.Max(0, _cmbSample.SelectedIndex);
+        _cfg.DrawGrid = _chkGrid.Checked;
+        _cfg.DrawGridTicks = _chkTicks.Checked;
+        _cfg.ShowSlopeRatio = _chkSlope.Checked;
+
 }
 doc.SendStringToExecute("_ZOOM _E ", true, false, false);
-_lblStatus.Text = $"绘制完成！共生成 {results.Count} 个横断面（{road}）。";
+_lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
 }
 catch (System.Exception ex)
 {
