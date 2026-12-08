@@ -17,7 +17,7 @@ public interface IHdmCanvas
     void EnsureLayer(string name, int aciColor);
     void BeginDocument(int totalPages, double frameW, double frameH, double frameGap, bool useFrame);
     void BeginPage(int pageIndex);
-    void AddBookmark(string title, int pageIndex = -1) { }
+    void AddBookmark(string title, int pageIndex = -1);
     void AddLine(double x1, double y1, double x2, double y2, string layer);
     void AddPolyline(double[][] pts, string layer, bool closed = false);
     void AddText(string text, double x, double y, double height, string layer, double rotDeg = 0.0, int align = 0);
@@ -33,6 +33,7 @@ public class DxfCanvas : IHdmCanvas
     public void EnsureLayer(string name, int aciColor) => _dxf.AddLayer(name, aciColor);
     public void BeginDocument(int totalPages, double frameW, double frameH, double frameGap, bool useFrame) { }
     public void BeginPage(int pageIndex) { }
+    public void AddBookmark(string title, int pageIndex = -1) { }
     public void AddLine(double x1, double y1, double x2, double y2, string layer) => _dxf.AddLine(x1, y1, x2, y2, layer);
     public void AddPolyline(double[][] pts, string layer, bool closed = false) => _dxf.AddPolyline(pts, layer, closed);
     public void AddText(string text, double x, double y, double height, string layer, double rotDeg = 0.0, int align = 0) => _dxf.AddText(text, x, y, height, layer, rotDeg, align);
@@ -60,6 +61,7 @@ public class SvgCanvas : IHdmCanvas
     public void EnsureLayer(string name, int aciColor) => _colors[name] = AciToHex(aciColor);
     public void BeginDocument(int totalPages, double frameW, double frameH, double frameGap, bool useFrame) { }
     public void BeginPage(int pageIndex) { }
+    public void AddBookmark(string title, int pageIndex = -1) { }
 
     public void AddLine(double x1, double y1, double x2, double y2, string layer)
     {

@@ -4,7 +4,11 @@ using System.Linq;
 using System.IO;
 using System;
 using System.IO;
+#if NET48
+using System.Web.Script.Serialization;
+#else
 using System.Text.Json;
+#endif
 
 namespace LLAcad;
 
@@ -110,7 +114,11 @@ public class HdmPlotConfig
             if (File.Exists(path))
             {
                 string json = File.ReadAllText(path);
+                #if NET48
+                return new JavaScriptSerializer().Deserialize<HdmPlotConfig>(json) ?? new HdmPlotConfig();
+#else
                 return JsonSerializer.Deserialize<HdmPlotConfig>(json) ?? new HdmPlotConfig();
+#endif
             }
         }
         catch { }
@@ -122,7 +130,11 @@ public class HdmPlotConfig
         try
         {
             string path = GetConfigFilePath();
+            #if NET48
+            string json = new JavaScriptSerializer().Serialize(this);
+#else
             string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+#endif
             File.WriteAllText(path, json);
         }
         catch { }

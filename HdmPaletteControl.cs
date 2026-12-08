@@ -166,7 +166,7 @@ public sealed class HdmPaletteControl : UserControl
 
     private void PickExcelFile()
     {
-        using var dlg = new OpenFileDialog { Filter = "LL-dna 项目文件 (*.xlsx)|*.xlsx|所有文件|*.*" };
+        using var dlg = new System.Windows.Forms.OpenFileDialog { Filter = "LL-dna 项目文件 (*.xlsx)|*.xlsx|所有文件|*.*" };
         if (dlg.ShowDialog() == DialogResult.OK) LoadProject(dlg.FileName);
     }
 

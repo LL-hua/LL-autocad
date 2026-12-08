@@ -77,6 +77,7 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
 
     public void BeginDocument(int totalPages, double frameW, double frameH, double frameGap, bool useFrame) { }
     public void BeginPage(int pageIndex) { }
+    public void AddBookmark(string title, int pageIndex = -1) { }
 
     public void AddLine(double x1, double y1, double x2, double y2, string layer)
     {
