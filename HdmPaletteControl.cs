@@ -1,10 +1,9 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows.Forms;
-using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.Runtime;
 using Autodesk.AutoCAD.Windows;
 using hengduanmian;
@@ -14,7 +13,7 @@ namespace LLAcad;
 public sealed class HdmPaletteControl : UserControl
 {
     private static PaletteSet? _ps;
-    private HdmPlotConfig _cfg = HdmPlotConfig.Load();
+    private readonly HdmPlotConfig _cfg = HdmPlotConfig.Load();
     private ProjectData? _proj;
 
     private readonly TextBox _txtPath = new() { ReadOnly = true };
@@ -92,7 +91,6 @@ public sealed class HdmPaletteControl : UserControl
         _cmbFrame.Items.AddRange(new object[] { "连续竖排(无框)", "A3 横向图框", "A4 横向图框" });
         _cmbElevDir.Items.AddRange(new object[] { "竖排文字(工程标准)", "横排文字" });
         _cmbSample.Items.AddRange(new object[] { "对齐设计控制点", "等间距加密采样", "实测地面点" });
-
         AddRow("图框排版:", _cmbFrame);
         AddRow("出图比例 1:", _numScale);
         AddRow("西文字体:", _txtShx);
@@ -128,15 +126,12 @@ public sealed class HdmPaletteControl : UserControl
 
         Controls.Add(root);
         LoadConfigToUi();
-
-        if (!string.IsNullOrEmpty(_cfg.LastProjectName) && File.Exists(_cfg.LastProjectName))
-            LoadProject(_cfg.LastProjectName);
+        if (!string.IsNullOrEmpty(_cfg.LastProjectName) && File.Exists(_cfg.LastProjectName)) LoadProject(_cfg.LastProjectName);
     }
 
     private void LoadConfigToUi()
     {
-        _txtShx.Text = _cfg.ShxFontName;
-        _txtBig.Text = _cfg.BigFontName;
+        _txtShx.Text = _cfg.ShxFontName; _txtBig.Text = _cfg.BigFontName;
         _numWidthFactor.Value = (decimal)Math.Max(0.2, Math.Min(2.0, _cfg.TextWidthFactor));
         _numScale.Value = (decimal)Math.Max(50, Math.Min(2000, _cfg.ScaleDenominator));
         _numTitleH.Value = (decimal)Math.Max(1.0, Math.Min(20.0, _cfg.TitlePaperHeightMm));
@@ -148,40 +143,69 @@ public sealed class HdmPaletteControl : UserControl
         _cmbFrame.SelectedIndex = (int)_cfg.FrameMode;
         _cmbElevDir.SelectedIndex = (int)_cfg.ElevOrientation;
         _cmbSample.SelectedIndex = (int)_cfg.GroundSampleMode;
-        _chkGrid.Checked = _cfg.DrawGrid;
-        _chkTicks.Checked = _cfg.DrawGridTicks;
-        _chkSlope.Checked = _cfg.ShowSlopeRatio;
-        _chkCross.Checked = _cfg.ShowCrossSlope;
-        _chkLayers.Checked = _cfg.ShowLayerAreas;
-        _chkMultiCol.Checked = _cfg.MultiColumnInFrame;
+        _chkGrid.Checked = _cfg.DrawGrid; _chkTicks.Checked = _cfg.DrawGridTicks;
+        _chkSlope.Checked = _cfg.ShowSlopeRatio; _chkCross.Checked = _cfg.ShowCrossSlope;
+        _chkLayers.Checked = _cfg.ShowLayerAreas; _chkMultiCol.Checked = _cfg.MultiColumnInFrame;
     }
 
     private void SaveUiToConfig()
     {
-        _cfg.ShxFontName = _txtShx.Text.Trim();
-        _cfg.BigFontName = _txtBig.Text.Trim();
-        _cfg.TextWidthFactor = (double)_numWidthFactor.Value;
-        _cfg.ScaleDenominator = (double)_numScale.Value;
-        _cfg.TitlePaperHeightMm = (double)_numTitleH.Value;
-        _cfg.DetailPaperHeightMm = (double)_numDetailH.Value;
-        _cfg.GridStepX = (double)_numGridX.Value;
-        _cfg.GridStepY = (double)_numGridY.Value;
-        _cfg.VerticalGapMeters = (double)_numGapY.Value;
-        _cfg.FrameGapMeters = (double)_numGapFrame.Value;
+        _cfg.ShxFontName = _txtShx.Text.Trim(); _cfg.BigFontName = _txtBig.Text.Trim();
+        _cfg.TextWidthFactor = (double)_numWidthFactor.Value; _cfg.ScaleDenominator = (double)_numScale.Value;
+        _cfg.TitlePaperHeightMm = (double)_numTitleH.Value; _cfg.DetailPaperHeightMm = (double)_numDetailH.Value;
+        _cfg.GridStepX = (double)_numGridX.Value; _cfg.GridStepY = (double)_numGridY.Value;
+        _cfg.VerticalGapMeters = (double)_numGapY.Value; _cfg.FrameGapMeters = (double)_numGapFrame.Value;
         _cfg.FrameMode = (FrameLayoutMode)Math.Max(0, _cmbFrame.SelectedIndex);
         _cfg.ElevOrientation = (ElevationTextOrientation)Math.Max(0, _cmbElevDir.SelectedIndex);
         _cfg.GroundSampleMode = (GroundBandSampleMode)Math.Max(0, _cmbSample.SelectedIndex);
-        _cfg.DrawGrid = _chkGrid.Checked;
-        _cfg.DrawGridTicks = _chkTicks.Checked;
-        _cfg.ShowSlopeRatio = _chkSlope.Checked;
+        _cfg.DrawGrid = _chkGrid.Checked; _cfg.DrawGridTicks = _chkTicks.Checked;
+        _cfg.ShowSlopeRatio = _chkSlope.Checked; _cfg.ShowCrossSlope = _chkCross.Checked;
+        _cfg.ShowLayerAreas = _chkLayers.Checked; _cfg.MultiColumnInFrame = _chkMultiCol.Checked;
+        _cfg.Save();
+    }
 
-}
-doc.SendStringToExecute("_ZOOM _E ", true, false, false);
-_lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
-}
-catch (System.Exception ex)
-{
-_lblStatus.Text = "绘制出错: " + ex.Message;
-}
-}
+    private void PickExcelFile()
+    {
+        using var dlg = new OpenFileDialog { Filter = "LL-dna 项目文件 (*.xlsx)|*.xlsx|所有文件|*.*" };
+        if (dlg.ShowDialog() == DialogResult.OK) LoadProject(dlg.FileName);
+    }
+
+    private void LoadProject(string path)
+    {
+        try
+        {
+            var m = typeof(HdmProjectManager).GetMethod("LoadFromXlsxFile", BindingFlags.NonPublic | BindingFlags.Static);
+            _proj = (ProjectData)m!.Invoke(null, new object[] { path })!;
+            _cfg.LastProjectName = path; _cfg.Save(); _txtPath.Text = Path.GetFileName(path);
+            _cmbRoad.Items.Clear(); _cmbRoad.Items.Add("主线");
+            foreach (var r in _proj.ExtraRoads) _cmbRoad.Items.Add(r.Name);
+            _cmbRoad.SelectedIndex = 0;
+            var sts = _proj.Stations();
+            if (sts.Length > 0) { _txtStartK.Text = sts.First().ToString("0.###"); _txtEndK.Text = sts.Last().ToString("0.###"); }
+            _lblStatus.Text = $"已加载 {_txtPath.Text}（共 {sts.Length} 个断面）";
+        }
+        catch (System.Exception ex) { _lblStatus.Text = "加载失败: " + (ex.InnerException?.Message ?? ex.Message); }
+    }
+
+    private void DrawToCurrentCad()
+    {
+        if (_proj == null) { _lblStatus.Text = "请先选择 .xlsx 项目文件！"; return; }
+        var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+        if (doc == null) return;
+        try
+        {
+            SaveUiToConfig();
+            string road = _cmbRoad.SelectedItem?.ToString() ?? "主线";
+            var calc = _proj.GetCalculatorForRoad(road);
+            double k1 = double.TryParse(_txtStartK.Text, out double v1) ? v1 : double.MinValue;
+            double k2 = double.TryParse(_txtEndK.Text, out double v2) ? v2 : double.MaxValue;
+            var items = _proj.Stations().Where(k => k >= k1 - 1e-4 && k <= k2 + 1e-4).Select(k => (k, calc.Compute(k))).ToList();
+            if (items.Count == 0) { _lblStatus.Text = "指定桩号范围内没有断面数据！"; return; }
+            _lblStatus.Text = $"正在绘制 {items.Count} 个横断面..."; System.Windows.Forms.Application.DoEvents();
+            using (var canvas = new AcadHdmCanvas(doc, _cfg)) HdmSheetRenderer.Render(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
+            doc.SendStringToExecute("_ZOOM _E ", true, false, false);
+            _lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
+        }
+        catch (System.Exception ex) { _lblStatus.Text = "绘制出错: " + ex.Message; }
+    }
 }
