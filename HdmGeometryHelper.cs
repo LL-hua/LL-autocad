@@ -157,7 +157,7 @@ public class HdmPreviewPanel : Panel
         MouseWheel += (s, e) =>
         {
             float factor = e.Delta > 0 ? 1.18f : 0.85f;
-            _zoom = Math.Clamp(_zoom * factor, 0.2f, 15.0f);
+            _zoom = Math.Max(0.2f, Math.Min(15.0f, _zoom * factor));
             Invalidate();
         };
         MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { _dragging = true; _lastMouse = e.Location; } };
@@ -219,7 +219,7 @@ public class HdmPreviewPanel : Panel
         double detailH = Config.ModelDetailTextHeight, titleH = Config.ModelTitleTextHeight;
         int bandRows = Config.StyleMode == AnnotationStyleMode.DataBandBottom
             ? (Config.ShowBandDesign ? 1 : 0) + (Config.ShowBandDesignWidth ? 1 : 0) + (Config.ShowBandGround ? 1 : 0) + (Config.ShowBandOffset ? 1 : 0) : 0;
-        double wf0 = Math.Clamp(Config.TextWidthFactor, 0.4, 1.5);
+        double wf0 = Math.Max(0.4, Math.Min(1.5, Config.TextWidthFactor));
         double estRowH = Math.Max(detailH * 5.8, detailH * 8.5 * wf0 + detailH * 1.2);
         double extraBot = bandRows * estRowH + titleH * 2.5 + 1.5;
 
@@ -315,7 +315,7 @@ public class HdmPreviewPanel : Panel
             double minGap = detailH * 1.35;
             var designXs = HdmGeometryHelper.GetDesignFeatureXs(r, roadTop, minGap);
             var groundXs = HdmGeometryHelper.GetGroundSampleXs(r, designXs, Config, minGap);
-            double wf = Math.Clamp(Config.TextWidthFactor, 0.4, 1.5);
+            double wf = Math.Max(0.4, Math.Min(1.5, Config.TextWidthFactor));
             string[] headers = { Config.BandDesignHeader, Config.BandWidthHeader, Config.BandGroundHeader, Config.BandOffsetHeader };
             double maxHeadW = headers.Max(h => h.Sum(ch => ch > 127 ? 1.05 : 0.6)) * detailH * wf + detailH * 1.4;
             double headSplitX = Math.Min(gMinX, Math.Min(designXs.First(), groundXs.First()) - detailH * 0.8);
