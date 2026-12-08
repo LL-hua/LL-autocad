@@ -133,7 +133,7 @@ public static class HdmDynamicReactor
                     else if (ly == "HDM_清表线" && ent is Polyline cpl) clearPl = cpl;
                     else if (ly == "HDM_标注_桩号面积" && ent is DBText tx && cy <= center.Y + 4.0)
                     {
-                        double d = Math.hypot(cx - center.X, cy - center.Y);
+                        double d = Math.Sqrt((cx - center.X) * (cx - center.X) + (cy - center.Y) * (cy - center.Y));
                         if (d < bestDist) { bestDist = d; areaText = tx; }
                     }
                 }
