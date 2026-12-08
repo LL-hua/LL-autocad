@@ -38,7 +38,7 @@ public static class CadGeomEngine
         using var pl1 = BuildPl(pts1);
         using var pl2 = BuildPl(pts2);
         using var intPts = new Point3dCollection();
-        var flag = mode switch { 1 => Intersect.ExtendThis, 2 => Intersect.ExtendArgument, 3 => Intersect.ExtendBoth, _ => Intersect.OnBothOperands };
+        var flag = mode switch { 1 => Autodesk.AutoCAD.DatabaseServices.Intersect.ExtendThis, 2 => Autodesk.AutoCAD.DatabaseServices.Intersect.ExtendArgument, 3 => Autodesk.AutoCAD.DatabaseServices.Intersect.ExtendBoth, _ => Autodesk.AutoCAD.DatabaseServices.Intersect.OnBothOperands };
         pl1.IntersectWith(pl2, flag, intPts, IntPtr.Zero, IntPtr.Zero);
         var res = new double[intPts.Count][];
         for (int i = 0; i < intPts.Count; i++) res[i] = new[] { intPts[i].X, intPts[i].Y };
