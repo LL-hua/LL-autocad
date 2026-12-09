@@ -30,7 +30,8 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
         _oy = offsetY;
         _widthFactor = cfg.TextWidthFactor > 0.05 ? cfg.TextWidthFactor : 0.75;
         _docLock = doc.LockDocument();
-        _tr = doc.Database.TransactionManager.StartOpenCloseTransaction();
+        doc.Database.DisableUndoRecording(true);
+        _tr = doc.Database.TransactionManager.StartTransaction();
         var bt = (BlockTable)_tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
         _ms = (BlockTableRecord)_tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
         _lt = (LayerTable)_tr.GetObject(doc.Database.LayerTableId, OpenMode.ForRead);
@@ -149,6 +150,7 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
     public void Dispose()
     {
         _tr.Dispose();
+        _doc.Database.DisableUndoRecording(false);
         _docLock.Dispose();
     }
 }

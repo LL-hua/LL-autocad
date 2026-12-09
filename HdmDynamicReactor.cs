@@ -27,6 +27,25 @@ public static class HdmDynamicReactor
         foreach (Document doc in Application.DocumentManager) HookDb(doc.Database);
         Application.Idle += OnIdle;
     }
+public static void DetachAll()
+{
+    foreach (var db in _hookedDbs)
+    {
+        db.ObjectModified -= OnDbChanged;
+        db.ObjectAppended -= OnDbChanged;
+    }
+}
+
+public static void AttachAll()
+{
+    foreach (var db in _hookedDbs)
+    {
+        db.ObjectModified -= OnDbChanged;
+        db.ObjectAppended -= OnDbChanged;
+        db.ObjectModified += OnDbChanged;
+        db.ObjectAppended += OnDbChanged;
+    }
+}
 
     private static void HookDb(Database? db)
     {

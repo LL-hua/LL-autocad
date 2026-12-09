@@ -187,31 +187,46 @@ public sealed class HdmPaletteControl : UserControl
         catch (System.Exception ex) { _lblStatus.Text = "加载失败: " + (ex.InnerException?.Message ?? ex.Message); }
     }
 
-    private void DrawToCurrentCad()
+private void DrawToCurrentCad()
+{
+    if (_proj == null) { _lblStatus.Text = "请先选择 .xlsx 项目文件！"; return; }
+    var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+    if (doc == null) return;
+    try
     {
-        if (_proj == null) { _lblStatus.Text = "请先选择 .xlsx 项目文件！"; return; }
-        var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-        if (doc == null) return;
+        SaveUiToConfig();
+        string road = _cmbRoad.SelectedItem?.ToString() ?? "主线";
+        var calc = _proj.GetCalculatorForRoad(road);
+        double k1 = double.TryParse(_txtStartK.Text, out double v1) ? v1 : double.MinValue;
+        double k2 = double.TryParse(_txtEndK.Text, out double v2) ? v2 : double.MaxValue;
+        var targetStations = _proj.Stations().Where(k => k >= k1 - 1e-4 && k <= k2 + 1e-4).ToArray();
+        if (targetStations.Length == 0) { _lblStatus.Text = "指定桩号范围内没有断面数据！"; return; }
+
+        _lblStatus.Text = $"正在计算并绘制 {targetStations.Length} 个横断面...";
+        _lblStatus.Refresh();
+
+        var items = targetStations
+            .AsParallel()
+            .AsOrdered()
+            .Select(k => (k, calc.Compute(k)))
+            .ToList();
+
+        HdmDynamicReactor.Suppress = true;
+        HdmDynamicReactor.DetachAll();
         try
         {
-            SaveUiToConfig();
-            string road = _cmbRoad.SelectedItem?.ToString() ?? "主线";
-            var calc = _proj.GetCalculatorForRoad(road);
-            double k1 = double.TryParse(_txtStartK.Text, out double v1) ? v1 : double.MinValue;
-            double k2 = double.TryParse(_txtEndK.Text, out double v2) ? v2 : double.MaxValue;
-            var items = _proj.Stations().Where(k => k >= k1 - 1e-4 && k <= k2 + 1e-4).Select(k => (k, calc.Compute(k))).ToList();
-            if (items.Count == 0) { _lblStatus.Text = "指定桩号范围内没有断面数据！"; return; }
-            _lblStatus.Text = $"正在绘制 {items.Count} 个横断面..."; System.Windows.Forms.Application.DoEvents();
-            HdmDynamicReactor.Suppress = true;
-            try
-            {
-                using (var canvas = new AcadHdmCanvas(doc, _cfg))
-                    HdmSheetRenderer.RunExport(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
-            }
-            finally { HdmDynamicReactor.Suppress = false; }
-            doc.SendStringToExecute("_ZOOM _E ", true, false, false);
-            _lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
+            using (var canvas = new AcadHdmCanvas(doc, _cfg))
+                HdmSheetRenderer.RunExport(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
         }
-        catch (System.Exception ex) { _lblStatus.Text = "绘制出错: " + ex.Message; }
+        finally
+        {
+            HdmDynamicReactor.AttachAll();
+            HdmDynamicReactor.Suppress = false;
+        }
+        doc.SendStringToExecute("_ZOOM _E ", true, false, false);
+        _lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
     }
+    catch (System.Exception ex) { _lblStatus.Text = "绘制出错: " + ex.Message; }
+}
+
 }
