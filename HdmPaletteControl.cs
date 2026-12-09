@@ -202,7 +202,13 @@ public sealed class HdmPaletteControl : UserControl
             var items = _proj.Stations().Where(k => k >= k1 - 1e-4 && k <= k2 + 1e-4).Select(k => (k, calc.Compute(k))).ToList();
             if (items.Count == 0) { _lblStatus.Text = "指定桩号范围内没有断面数据！"; return; }
             _lblStatus.Text = $"正在绘制 {items.Count} 个横断面..."; System.Windows.Forms.Application.DoEvents();
-            using (var canvas = new AcadHdmCanvas(doc, _cfg)) HdmSheetRenderer.Render(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
+            HdmDynamicReactor.Suppress = true;
+            try
+            {
+                using (var canvas = new AcadHdmCanvas(doc, _cfg))
+                    HdmSheetRenderer.RunExport(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
+            }
+            finally { HdmDynamicReactor.Suppress = false; }
             doc.SendStringToExecute("_ZOOM _E ", true, false, false);
             _lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
         }

@@ -13,6 +13,7 @@ namespace LLAcad;
 
 public static class HdmDynamicReactor
 {
+    public static bool Suppress = false;
     private static bool _enabled = true;
     private static bool _isUpdating = false;
     private static readonly HashSet<Database> _hookedDbs = new();
@@ -36,13 +37,13 @@ public static class HdmDynamicReactor
 
     private static void OnDbChanged(object sender, ObjectEventArgs e)
     {
-        if (!_enabled || _isUpdating) return;
+        if (!_enabled || _isUpdating || Suppress) return;
         if (e.DBObject is Curve cv && _watchLayers.Contains(cv.Layer))
         {
             try
             {
                 var ext = cv.GeometricExtents;
-                _dirtyCenters.Add(new Point3d((ext.MinPoint.X + ext.MaxPoint.X) * 0.5, (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5, 0));
+                _dirtyCenters.Add(new Point3d(Math.Round((ext.MinPoint.X + ext.MaxPoint.X) * 0.05) * 10.0, Math.Round((ext.MinPoint.Y + ext.MaxPoint.Y) * 0.05) * 10.0, 0));
             }
             catch { }
         }
