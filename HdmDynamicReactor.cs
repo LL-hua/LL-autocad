@@ -17,7 +17,7 @@ public static class HdmDynamicReactor
     private static bool _enabled = true;
     private static bool _isUpdating = false;
     private static readonly HashSet<Database> _hookedDbs = new();
-    private static readonly HashSet<Point3d> _dirtyCenters = new();
+    private static readonly HashSet<ObjectId> _dirtyIds = new();
     private static readonly HashSet<string> _watchLayers = new(StringComparer.OrdinalIgnoreCase)
         { "HDM_原地面线", "HDM_设计路面线", "HDM_设计边坡线" };
 
@@ -38,25 +38,39 @@ public static class HdmDynamicReactor
     private static void OnDbChanged(object sender, ObjectEventArgs e)
     {
         if (!_enabled || _isUpdating || Suppress) return;
-        if (e.DBObject is Curve cv && _watchLayers.Contains(cv.Layer))
-        {
-            try
-            {
-                var ext = cv.GeometricExtents;
-                _dirtyCenters.Add(new Point3d(Math.Round((ext.MinPoint.X + ext.MaxPoint.X) * 0.05) * 10.0, Math.Round((ext.MinPoint.Y + ext.MaxPoint.Y) * 0.05) * 10.0, 0));
-            }
-            catch { }
-        }
+        if (e.DBObject is Curve cv && !cv.ObjectId.IsNull && _watchLayers.Contains(cv.Layer))
+            _dirtyIds.Add(cv.ObjectId);
     }
 
     private static void OnIdle(object? sender, EventArgs e)
     {
-        if (_dirtyCenters.Count == 0 || _isUpdating) return;
-        var pts = _dirtyCenters.ToList();
-        _dirtyCenters.Clear();
+        if (_dirtyIds.Count == 0 || _isUpdating) return;
+        var ids = _dirtyIds.ToList();
+        _dirtyIds.Clear();
         var doc = Application.DocumentManager.MdiActiveDocument;
         if (doc == null) return;
-        foreach (var pt in pts) RecalcNearPoint(doc, pt, 0.30, silent: true);
+
+        var boxes = new List<Extents3d>();
+        using (var tr = doc.Database.TransactionManager.StartOpenCloseTransaction())
+        {
+            foreach (var id in ids)
+            {
+                if (!id.IsErased && tr.GetObject(id, OpenMode.ForRead) is Curve cv)
+                    try { boxes.Add(cv.GeometricExtents); } catch { }
+            }
+            tr.Commit();
+        }
+        if (boxes.Count == 0) return;
+
+        var merged = new List<Extents3d>();
+        foreach (var b in boxes)
+        {
+            int idx = merged.FindIndex(m => Math.Abs(m.MinPoint.X - b.MinPoint.X) < 15.0 && Math.Abs(m.MinPoint.Y - b.MinPoint.Y) < 12.0);
+            if (idx >= 0) { var m = merged[idx]; m.AddExtents(b); merged[idx] = m; }
+            else merged.Add(b);
+        }
+        double cd = HdmPlotConfig.Load().ClearDepth;
+        foreach (var box in merged) RecalcInBox(doc, box, cd > 0 ? cd : 0.30, silent: false);
     }
 
     [CommandMethod("LL_AUTO_AREA")]
@@ -74,19 +88,19 @@ public static class HdmDynamicReactor
         var sel = doc.Editor.GetSelection(new PromptSelectionOptions { MessageForAdding = "\n请框选要重算面积的横断面: " });
         if (sel.Status != PromptStatus.OK) return;
 
-        var centers = new List<Point3d>();
-        using (var tr = doc.Database.TransactionManager.StartTransaction())
+        var boxes = new List<Extents3d>();
+        using (var tr = doc.Database.TransactionManager.StartOpenCloseTransaction())
         {
             foreach (SelectedObject so in sel.Value)
             {
                 if (so == null) continue;
                 if (tr.GetObject(so.ObjectId, OpenMode.ForRead) is DBText tx && tx.Layer == "HDM_标注_桩号面积")
-                    centers.Add(new Point3d(tx.Position.X, tx.Position.Y + 4.0, 0));
+                    boxes.Add(new Extents3d(new Point3d(tx.Position.X - 8, tx.Position.Y + 2, 0), new Point3d(tx.Position.X + 8, tx.Position.Y + 8, 0)));
             }
             tr.Commit();
         }
-        foreach (var c in centers) RecalcNearPoint(doc, c, 0.30, silent: false);
-        doc.Editor.WriteMessage($"\n[LL-autocad] 已批量重算更新 {centers.Count} 个横断面。\n");
+        double cd = HdmPlotConfig.Load().ClearDepth;
+        foreach (var b in boxes) RecalcInBox(doc, b, cd > 0 ? cd : 0.30, silent: false);
     }
 
     private static List<double[]> ExtractCurvePts(Curve cv)
@@ -99,43 +113,38 @@ public static class HdmDynamicReactor
         return list;
     }
 
-    private static void RecalcNearPoint(Document doc, Point3d center, double clearDepth, bool silent)
+    private static void RecalcInBox(Document doc, Extents3d box, double clearDepth, bool silent)
     {
         _isUpdating = true;
         try
         {
-            using (doc.LockDocument())
-            using (var tr = doc.Database.TransactionManager.StartTransaction())
-            {
-                var bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
-                var ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+            var p1 = new Point3d(box.MinPoint.X - 18.0, box.MinPoint.Y - 22.0, 0);
+            var p2 = new Point3d(box.MaxPoint.X + 18.0, box.MaxPoint.Y + 8.0, 0);
+            var filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.LayerName, "HDM_原地面线,HDM_设计路面线,HDM_设计边坡线,HDM_清表线,HDM_标注_桩号面积") });
+            var sel = doc.Editor.SelectCrossingWindow(p1, p2, filter);
+            if (sel.Status != PromptStatus.OK) return;
 
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartOpenCloseTransaction())
+            {
                 var groundChains = new List<List<double[]>>();
                 var designChains = new List<List<double[]>>();
                 DBText? areaText = null;
                 Polyline? clearPl = null;
-                double bestDist = 35.0;
+                double cxMid = (box.MinPoint.X + box.MaxPoint.X) * 0.5;
+                double bestDx = double.MaxValue;
 
-                foreach (ObjectId id in ms)
+                foreach (SelectedObject so in sel.Value)
                 {
-                    if (tr.GetObject(id, OpenMode.ForRead) is not Entity ent) continue;
+                    if (so == null || tr.GetObject(so.ObjectId, OpenMode.ForRead) is not Entity ent) continue;
                     string ly = ent.Layer;
-                    if (ly != "HDM_原地面线" && ly != "HDM_设计路面线" && ly != "HDM_设计边坡线" && ly != "HDM_标注_桩号面积" && ly != "HDM_清表线")
-                        continue;
-
-                    Extents3d ext;
-                    try { ext = ent.GeometricExtents; } catch { continue; }
-                    double cx = (ext.MinPoint.X + ext.MaxPoint.X) * 0.5;
-                    double cy = (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5;
-                    if (Math.Abs(cx - center.X) > 28.0 || Math.Abs(cy - center.Y) > 18.0) continue;
-
                     if (ly == "HDM_原地面线" && ent is Curve gc) groundChains.Add(ExtractCurvePts(gc));
                     else if ((ly == "HDM_设计路面线" || ly == "HDM_设计边坡线") && ent is Curve dc) designChains.Add(ExtractCurvePts(dc));
                     else if (ly == "HDM_清表线" && ent is Polyline cpl) clearPl = cpl;
-                    else if (ly == "HDM_标注_桩号面积" && ent is DBText tx && cy <= center.Y + 4.0)
+                    else if (ly == "HDM_标注_桩号面积" && ent is DBText tx && tx.Position.Y <= box.MaxPoint.Y)
                     {
-                        double d = Math.Sqrt((cx - center.X) * (cx - center.X) + (cy - center.Y) * (cy - center.Y));
-                        if (d < bestDist) { bestDist = d; areaText = tx; }
+                        double dx = Math.Abs(tx.Position.X - cxMid);
+                        if (dx < bestDx) { bestDx = dx; areaText = tx; }
                     }
                 }
 
@@ -164,7 +173,7 @@ public static class HdmDynamicReactor
                 areaText.TextString = $"{kPrefix}填={fill:F3}m%%178 挖={cut:F3}m%%178 清={clear:F3}m%%178";
 
                 tr.Commit();
-                if (!silent) doc.Editor.WriteMessage($"\n[LL-autocad] {kPrefix.Trim()} 已自动重算: 填={fill:F3}㎡, 挖={cut:F3}㎡, 清={clear:F3}㎡\n");
+                if (!silent) doc.Editor.WriteMessage($"\n[LL-autocad] {kPrefix.Trim()} 自动重算: 填={fill:F3}㎡, 挖={cut:F3}㎡, 清={clear:F3}㎡\n");
             }
         }
         catch { }
