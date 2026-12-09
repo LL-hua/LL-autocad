@@ -41,6 +41,7 @@ public enum FrameLayoutMode
 public class HdmPlotConfig
 {
     public string LastProjectName { get; set; } = "";
+public double ClearDepth { get; set; } = 0.30;
 
     public double TitlePaperHeightMm { get; set; } = 5.0;
     public double DetailPaperHeightMm { get; set; } = 2.8;
