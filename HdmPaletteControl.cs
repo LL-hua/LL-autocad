@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -33,13 +34,19 @@ public sealed class HdmPaletteControl : UserControl
     private readonly ComboBox _cmbFrame = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _cmbElevDir = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _cmbSample = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+
+    // 新增：中间计量收方管理控件
+    private readonly ListBox _lstInterimFiles = new() { Height = 68, IntegralHeight = false };
+    private readonly List<string> _interimPaths = new();
+    private readonly ComboBox _cmbInterimLabel = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+
     private readonly CheckBox _chkGrid = new() { Text = "绘制背景网格", AutoSize = true };
     private readonly CheckBox _chkTicks = new() { Text = "网格刻度标尺", AutoSize = true };
     private readonly CheckBox _chkSlope = new() { Text = "标注边坡坡率", AutoSize = true };
     private readonly CheckBox _chkCross = new() { Text = "标注路面横坡", AutoSize = true };
     private readonly CheckBox _chkLayers = new() { Text = "标注结构层面积", AutoSize = true };
     private readonly CheckBox _chkMultiCol = new() { Text = "图框内多列排布", AutoSize = true };
-    private readonly Label _lblStatus = new() { AutoSize = false, Height = 36, ForeColor = Color.DarkBlue };
+    private readonly Label _lblStatus = new() { AutoSize = false, Height = 38, ForeColor = Color.DarkBlue };
 
     [CommandMethod("LL_HDM", CommandFlags.Modal | CommandFlags.Session)]
     public static void ShowHdmPalette()
@@ -49,7 +56,7 @@ public sealed class HdmPaletteControl : UserControl
             _ps = new PaletteSet("LL-autocad 横断面出图", new Guid("8F91D2C4-4A7B-49E1-9C3D-123456789ABC"))
             {
                 Style = PaletteSetStyles.ShowAutoHideButton | PaletteSetStyles.ShowCloseButton | PaletteSetStyles.Snappable,
-                MinimumSize = new Size(310, 520)
+                MinimumSize = new Size(320, 560)
             };
             _ps.Add("横断面参数", new HdmPaletteControl());
         }
@@ -87,6 +94,51 @@ public sealed class HdmPaletteControl : UserControl
         AddRow("选择路线:", _cmbRoad);
         AddRow("起始桩号:", _txtStartK);
         AddRow("结束桩号:", _txtEndK);
+
+        // 中间计量收方区
+        var grpInterim = new GroupBox { Text = "中间计量收方 (.txt 按期顺序)", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
+        var interimLayout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4 };
+        interimLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+        interimLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+        interimLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+        interimLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+
+        _lstInterimFiles.Dock = DockStyle.Fill;
+        interimLayout.RowCount++;
+        interimLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        interimLayout.Controls.Add(_lstInterimFiles, 0, 0);
+        interimLayout.SetColumnSpan(_lstInterimFiles, 4);
+
+        var btnAddInterim = new Button { Text = "+添加", Height = 24, Dock = DockStyle.Fill };
+        var btnUpInterim = new Button { Text = "上移", Height = 24, Dock = DockStyle.Fill };
+        var btnDownInterim = new Button { Text = "下移", Height = 24, Dock = DockStyle.Fill };
+        var btnClearInterim = new Button { Text = "清空", Height = 24, Dock = DockStyle.Fill };
+
+        btnAddInterim.Click += (_, _) => AddInterimFiles();
+        btnUpInterim.Click += (_, _) => MoveInterimFile(-1);
+        btnDownInterim.Click += (_, _) => MoveInterimFile(1);
+        btnClearInterim.Click += (_, _) => { _interimPaths.Clear(); RefreshInterimList(); };
+
+        interimLayout.RowCount++;
+        interimLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        interimLayout.Controls.Add(btnAddInterim, 0, 1);
+        interimLayout.Controls.Add(btnUpInterim, 1, 1);
+        interimLayout.Controls.Add(btnDownInterim, 2, 1);
+        interimLayout.Controls.Add(btnClearInterim, 3, 1);
+
+        _cmbInterimLabel.Items.AddRange(new object[] { "精简(最新一期+累计)", "明细(所有历史期罗列)" });
+        _cmbInterimLabel.Dock = DockStyle.Fill;
+        interimLayout.RowCount++;
+        interimLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        interimLayout.Controls.Add(new Label { Text = "计量标注:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 0, 2) }, 0, 2);
+        interimLayout.Controls.Add(_cmbInterimLabel, 1, 2);
+        interimLayout.SetColumnSpan(_cmbInterimLabel, 3);
+
+        grpInterim.Controls.Add(interimLayout);
+        int ir = root.RowCount++;
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.Controls.Add(grpInterim, 0, ir);
+        root.SetColumnSpan(grpInterim, 2);
 
         _cmbFrame.Items.AddRange(new object[] { "连续竖排(无框)", "A3 横向图框", "A4 横向图框" });
         _cmbElevDir.Items.AddRange(new object[] { "竖排文字(工程标准)", "横排文字" });
@@ -129,104 +181,34 @@ public sealed class HdmPaletteControl : UserControl
         if (!string.IsNullOrEmpty(_cfg.LastProjectName) && File.Exists(_cfg.LastProjectName)) LoadProject(_cfg.LastProjectName);
     }
 
-    private void LoadConfigToUi()
+    private void AddInterimFiles()
     {
-        _txtShx.Text = _cfg.ShxFontName; _txtBig.Text = _cfg.BigFontName;
-        _numWidthFactor.Value = (decimal)Math.Max(0.2, Math.Min(2.0, _cfg.TextWidthFactor));
-        _numScale.Value = (decimal)Math.Max(50, Math.Min(2000, _cfg.ScaleDenominator));
-        _numTitleH.Value = (decimal)Math.Max(1.0, Math.Min(20.0, _cfg.TitlePaperHeightMm));
-        _numDetailH.Value = (decimal)Math.Max(1.0, Math.Min(15.0, _cfg.DetailPaperHeightMm));
-        _numGridX.Value = (decimal)Math.Max(0.5, Math.Min(20.0, _cfg.GridStepX));
-        _numGridY.Value = (decimal)Math.Max(0.2, Math.Min(10.0, _cfg.GridStepY));
-        _numGapY.Value = (decimal)Math.Max(0.5, Math.Min(50.0, _cfg.VerticalGapMeters));
-        _numGapFrame.Value = (decimal)Math.Max(1.0, Math.Min(200.0, _cfg.FrameGapMeters));
-        _cmbFrame.SelectedIndex = (int)_cfg.FrameMode;
-        _cmbElevDir.SelectedIndex = (int)_cfg.ElevOrientation;
-        _cmbSample.SelectedIndex = (int)_cfg.GroundSampleMode;
-        _chkGrid.Checked = _cfg.DrawGrid; _chkTicks.Checked = _cfg.DrawGridTicks;
-        _chkSlope.Checked = _cfg.ShowSlopeRatio; _chkCross.Checked = _cfg.ShowCrossSlope;
-        _chkLayers.Checked = _cfg.ShowLayerAreas; _chkMultiCol.Checked = _cfg.MultiColumnInFrame;
-    }
-
-    private void SaveUiToConfig()
-    {
-        _cfg.ShxFontName = _txtShx.Text.Trim(); _cfg.BigFontName = _txtBig.Text.Trim();
-        _cfg.TextWidthFactor = (double)_numWidthFactor.Value; _cfg.ScaleDenominator = (double)_numScale.Value;
-        _cfg.TitlePaperHeightMm = (double)_numTitleH.Value; _cfg.DetailPaperHeightMm = (double)_numDetailH.Value;
-        _cfg.GridStepX = (double)_numGridX.Value; _cfg.GridStepY = (double)_numGridY.Value;
-        _cfg.VerticalGapMeters = (double)_numGapY.Value; _cfg.FrameGapMeters = (double)_numGapFrame.Value;
-        _cfg.FrameMode = (FrameLayoutMode)Math.Max(0, _cmbFrame.SelectedIndex);
-        _cfg.ElevOrientation = (ElevationTextOrientation)Math.Max(0, _cmbElevDir.SelectedIndex);
-        _cfg.GroundSampleMode = (GroundBandSampleMode)Math.Max(0, _cmbSample.SelectedIndex);
-        _cfg.DrawGrid = _chkGrid.Checked; _cfg.DrawGridTicks = _chkTicks.Checked;
-        _cfg.ShowSlopeRatio = _chkSlope.Checked; _cfg.ShowCrossSlope = _chkCross.Checked;
-        _cfg.ShowLayerAreas = _chkLayers.Checked; _cfg.MultiColumnInFrame = _chkMultiCol.Checked;
-        _cfg.Save();
-    }
-
-    private void PickExcelFile()
-    {
-        using var dlg = new System.Windows.Forms.OpenFileDialog { Filter = "LL-dna 项目文件 (*.xlsx)|*.xlsx|所有文件|*.*" };
-        if (dlg.ShowDialog() == DialogResult.OK) LoadProject(dlg.FileName);
-    }
-
-    private void LoadProject(string path)
-    {
-        try
+        using var dlg = new OpenFileDialog
         {
-            var m = typeof(HdmProjectManager).GetMethod("LoadFromXlsxFile", BindingFlags.NonPublic | BindingFlags.Static);
-            _proj = (ProjectData)m!.Invoke(null, new object[] { path })!;
-            _cfg.LastProjectName = path; _cfg.Save(); _txtPath.Text = Path.GetFileName(path);
-            _cmbRoad.Items.Clear(); _cmbRoad.Items.Add("主线");
-            foreach (var r in _proj.ExtraRoads) _cmbRoad.Items.Add(r.Name);
-            _cmbRoad.SelectedIndex = 0;
-            var sts = _proj.Stations();
-            if (sts.Length > 0) { _txtStartK.Text = sts.First().ToString("0.###"); _txtEndK.Text = sts.Last().ToString("0.###"); }
-            _lblStatus.Text = $"已加载 {_txtPath.Text}（共 {sts.Length} 个断面）";
+            Title = "选择收方测量文本文件 (支持多选，按顺序作为第1、2...期)",
+            Filter = "测量文本 (*.txt;*.csv;*.dat)|*.txt;*.csv;*.dat|所有文件|*.*",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog() != DialogResult.OK) return;
+        foreach (string f in dlg.FileNames)
+        {
+            if (!_interimPaths.Contains(f, StringComparer.OrdinalIgnoreCase))
+                _interimPaths.Add(f);
         }
-        catch (System.Exception ex) { _lblStatus.Text = "加载失败: " + (ex.InnerException?.Message ?? ex.Message); }
+        RefreshInterimList();
     }
 
-private void DrawToCurrentCad()
 {
-    if (_proj == null) { _lblStatus.Text = "请先选择 .xlsx 项目文件！"; return; }
-    var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-    if (doc == null) return;
-    try
-    {
-        SaveUiToConfig();
-        string road = _cmbRoad.SelectedItem?.ToString() ?? "主线";
-        var calc = _proj.GetCalculatorForRoad(road);
-        double k1 = double.TryParse(_txtStartK.Text, out double v1) ? v1 : double.MinValue;
-        double k2 = double.TryParse(_txtEndK.Text, out double v2) ? v2 : double.MaxValue;
-        var targetStations = _proj.Stations().Where(k => k >= k1 - 1e-4 && k <= k2 + 1e-4).ToArray();
-        if (targetStations.Length == 0) { _lblStatus.Text = "指定桩号范围内没有断面数据！"; return; }
-
-        _lblStatus.Text = $"正在计算并绘制 {targetStations.Length} 个横断面...";
-        _lblStatus.Refresh();
-
-        var items = targetStations
-            .AsParallel()
-            .AsOrdered()
-            .Select(k => (k, calc.Compute(k)))
-            .ToList();
-
-        HdmDynamicReactor.Suppress = true;
-        HdmDynamicReactor.DetachAll();
-        try
-        {
-            using (var canvas = new AcadHdmCanvas(doc, _cfg))
-                HdmSheetRenderer.RunExport(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
-        }
-        finally
-        {
-            HdmDynamicReactor.AttachAll();
-            HdmDynamicReactor.Suppress = false;
-        }
-        doc.SendStringToExecute("_ZOOM _E ", true, false, false);
-        _lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（{road}）。";
-    }
-    catch (System.Exception ex) { _lblStatus.Text = "绘制出错: " + ex.Message; }
+using (var canvas = new AcadHdmCanvas(doc, _cfg))
+HdmSheetRenderer.RunExport(canvas, items, _cfg, $"{_proj.DisplayName} - {road}");
 }
-
+finally
+{
+HdmDynamicReactor.Suppress = false;
+}
+doc.SendStringToExecute("_ZOOM _E ", true, false, false);
+_lblStatus.Text = $"绘制完成！共生成 {items.Count} 个横断面（含 {_interimPaths.Count} 期收方）。";
+}
+catch (System.Exception ex) { _lblStatus.Text = "绘制出错: " + ex.Message; }
+}
 }
