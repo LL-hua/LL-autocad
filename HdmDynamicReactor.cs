@@ -28,6 +28,26 @@ public static class HdmDynamicReactor
         Application.Idle += OnIdle;
     }
 
+    public static void DetachAll()
+    {
+        foreach (var db in _hookedDbs)
+        {
+            db.ObjectModified -= OnDbChanged;
+            db.ObjectAppended -= OnDbChanged;
+        }
+    }
+
+    public static void AttachAll()
+    {
+        foreach (var db in _hookedDbs)
+        {
+            db.ObjectModified -= OnDbChanged;
+            db.ObjectAppended -= OnDbChanged;
+            db.ObjectModified += OnDbChanged;
+            db.ObjectAppended += OnDbChanged;
+        }
+    }
+
     private static void HookDb(Database? db)
     {
         if (db == null || !_hookedDbs.Add(db)) return;
@@ -107,7 +127,6 @@ public static class HdmDynamicReactor
         double cd = cfg.ClearDepth > 0 ? cfg.ClearDepth : 0.30;
         foreach (var b in boxes) RecalcInBox(doc, b, cd, cfg, silent: false);
     }
-
     private static List<double[]> ExtractCurvePts(Curve cv)
     {
         var list = new List<double[]>();
@@ -158,7 +177,6 @@ public static class HdmDynamicReactor
 
                 if (areaTexts.Count == 0 || groundChains.Count == 0 || designChains.Count == 0) { tr.Commit(); return; }
 
-                // 按 Y 坐标从上到下排序文字（第0行为桩号+总填挖清，下方为分期计量文字）
                 areaTexts = areaTexts.OrderByDescending(t => t.Position.Y).ToList();
                 var mainText = areaTexts[0];
 
@@ -178,21 +196,18 @@ public static class HdmDynamicReactor
                     for (int i = 0; i < qbx.Length; i++) clearPl.AddVertexAt(i, new Point2d(qbx[i][0], qbx[i][1]), 0, 0, 0);
                 }
 
-                // 截取设计包络线有效区间 [minX, maxX]
                 var designEnv = new List<double[]> { new[] { minX, LL.FromXgetY(sjx, minX) } };
                 foreach (var p in sjx) if (p[0] > minX && p[0] < maxX) designEnv.Add(p);
                 designEnv.Add(new[] { maxX, LL.FromXgetY(sjx, maxX) });
                 var designEnvArr = designEnv.ToArray();
                 var baseGround = qbx.Length >= 2 ? qbx : dmx;
 
-                // 刷新主总方量文字
                 string oldStr = mainText.TextString;
                 var m = Regex.Match(oldStr, @"^(K\d+\+\d+(?:\.\d+)?)");
                 string kPrefix = m.Success ? m.Groups[1].Value + " " : "";
                 mainText.UpgradeOpen();
                 mainText.TextString = $"{kPrefix}填={fill:F3}m%%178 挖={cut:F3}m%%178 清={clear:F3}m%%178";
 
-                // 如果存在分期计量折线，按期数排序执行多期连锁重算（带超挖超填自动扣减）
                 if (interimCurves.Count > 0 && areaTexts.Count > 1)
                 {
                     interimCurves = interimCurves.OrderBy(x => x.idx).ToList();
@@ -203,40 +218,44 @@ public static class HdmDynamicReactor
                     {
                         var curPts = ExtractCurvePts(ipl).OrderBy(p => p[0]).ToArray();
                         if (curPts.Length < 2) continue;
-var pRes = InterimSurveyEngine.ComputeSinglePeriod(idx, pName, curPts, prevEff, baseGround, designEnvArr);
-periodResults.Add(pRes);
-prevEff = pRes.EffectivePoints;
-}
-if (periodResults.Count > 0)
-{
-var last = periodResults[^1];
-double fPct = fill > 1e-4 ? Math.Min(100.0, last.CumFillArea / fill * 100.0) : 100.0;
-double cPct = cut > 1e-4 ? Math.Min(100.0, last.CumCutArea / cut * 100.0) : 100.0;
-if (cfg.InterimLabelStyle == InterimLabelMode.DetailedAllPeriods && areaTexts.Count >= periodResults.Count + 2)
-{
-for (int i = 0; i < periodResults.Count; i++)
-{
-var pr = periodResults[i];
-areaTexts[i + 1].UpgradeOpen();
-areaTexts[i + 1].TextString = $"[{pr.PeriodName}] 本期: 填={pr.PeriodFillArea:F3}m%%178 挖={pr.PeriodCutArea:F3}m%%178";
-}
-var cumTx = areaTexts[periodResults.Count + 1];
-cumTx.UpgradeOpen();
-cumTx.TextString = $"[累计计量] 填={last.CumFillArea:F3}m%%178({fPct:F1}%) 挖={last.CumCutArea:F3}m%%178({cPct:F1}%)";
-}
-else
-{
-var subTx = areaTexts[1];
-subTx.UpgradeOpen();
-subTx.TextString = $"本期({last.PeriodName}): 填={last.PeriodFillArea:F3} 挖={last.PeriodCutArea:F3} | 累计: 填={last.CumFillArea:F3}({fPct:F1}%) 挖={last.CumCutArea:F3}({cPct:F1}%)";
-}
-}
-}
-tr.Commit();
-if (!silent) doc.Editor.WriteMessage($"\n[LL-autocad] {kPrefix.Trim()} 自动重算完成: 填={fill:F3}㎡, 挖={cut:F3}㎡, 清={clear:F3}㎡\n");
-}
-}
-catch { }
-finally { _isUpdating = false; }
-}
+
+                        var pRes = InterimSurveyEngine.ComputeSinglePeriod(idx, pName, curPts, prevEff, baseGround, designEnvArr);
+                        periodResults.Add(pRes);
+                        prevEff = pRes.EffectivePoints;
+                    }
+
+                    if (periodResults.Count > 0)
+                    {
+                        var last = periodResults[periodResults.Count - 1];
+                        double fPct = fill > 1e-4 ? Math.Min(100.0, last.CumFillArea / fill * 100.0) : 100.0;
+                        double cPct = cut > 1e-4 ? Math.Min(100.0, last.CumCutArea / cut * 100.0) : 100.0;
+
+                        if (cfg.InterimLabelStyle == InterimLabelMode.DetailedAllPeriods && areaTexts.Count >= periodResults.Count + 2)
+                        {
+                            for (int i = 0; i < periodResults.Count; i++)
+                            {
+                                var pr = periodResults[i];
+                                areaTexts[i + 1].UpgradeOpen();
+                                areaTexts[i + 1].TextString = $"[{pr.PeriodName}] 本期: 填={pr.PeriodFillArea:F3}m%%178 挖={pr.PeriodCutArea:F3}m%%178";
+                            }
+                            var cumTx = areaTexts[periodResults.Count + 1];
+                            cumTx.UpgradeOpen();
+                            cumTx.TextString = $"[累计计量] 填={last.CumFillArea:F3}m%%178({fPct:F1}%) 挖={last.CumCutArea:F3}m%%178({cPct:F1}%)";
+                        }
+                        else
+                        {
+                            var subTx = areaTexts[1];
+                            subTx.UpgradeOpen();
+                            subTx.TextString = $"本期({last.PeriodName}): 填={last.PeriodFillArea:F3} 挖={last.PeriodCutArea:F3} | 累计: 填={last.CumFillArea:F3}({fPct:F1}%) 挖={last.CumCutArea:F3}({cPct:F1}%)";
+                        }
+                    }
+                }
+
+                tr.Commit();
+                if (!silent) doc.Editor.WriteMessage($"\n[LL-autocad] {kPrefix.Trim()} 自动重算完成: 填={fill:F3}㎡, 挖={cut:F3}㎡, 清={clear:F3}㎡\n");
+            }
+        }
+        catch { }
+        finally { _isUpdating = false; }
+    }
 }

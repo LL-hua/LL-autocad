@@ -99,7 +99,6 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
         tr.AddNewlyCreatedDBObject(ltRec, true);
         return id;
     }
-
     public void EnsureLayer(string name, int aciColor, bool dashed = false)
     {
         string n = string.IsNullOrWhiteSpace(name) ? "0" : name;
@@ -259,49 +258,31 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
         }
     }
 
+    public (double w, double h) MeasureText(string text, double height, double rotDeg)
+        => Math.Abs(rotDeg) > 45 ? (height, text.Length * height * 0.65) : (text.Length * height * 0.65, height);
 
-var last = r.InterimPeriods[r.InterimPeriods.Count - 1];
-double fPct = r.FillArea > 1e-4 ? Math.Min(100.0, last.CumFillArea / r.FillArea * 100.0) : 100.0;
-double cPct = r.CutArea > 1e-4 ? Math.Min(100.0, last.CumCutArea / r.CutArea * 100.0) : 100.0;
-string cumLine = $"[累计计量] 填={last.CumFillArea:F3}{unitStr}({fPct:F1}%) 挖={last.CumCutArea:F3}{unitStr}({cPct:F1}%)";
-canvas.AddText(cumLine, MapX(0), curTextY, detailH * 0.88, L_T_AREA, 0, 1);
-}
-else
-{
-var last = r.InterimPeriods[r.InterimPeriods.Count - 1];
-double fPct = r.FillArea > 1e-4 ? Math.Min(100.0, last.CumFillArea / r.FillArea * 100.0) : 100.0;
-double cPct = r.CutArea > 1e-4 ? Math.Min(100.0, last.CumCutArea / r.CutArea * 100.0) : 100.0;
-string compactLine = $"本期({last.PeriodName}): 填={last.PeriodFillArea:F3} 挖={last.PeriodCutArea:F3} | 累计: 填={last.CumFillArea:F3}({fPct:F1}%) 挖={last.CumCutArea:F3}({cPct:F1}%)";
-canvas.AddText(compactLine, MapX(0), curTextY, detailH * 0.88, L_T_AREA, 0, 1);
-}
-}
-}
-done++; onProgress?.Invoke(done, slots.Count);
-}
-if (cfg.DrawCalcSheet && calcRecords.Count > 0)
-{
-var rows = new List<string[]> { new[] { "序号", "桩号", "填方面积", "挖方面积", "清表面积", "间距(m)", "填方体积", "挖方体积", "清表体积" } };
-double totDist = 0, totFill = 0, totCut = 0, totClear = 0;
-for (int i = 0; i < calcRecords.Count; i++)
-{
-var rec = calcRecords[i];
-if (i == 0) rows.Add(new[] { "1", LL.hua_Num2K(rec.k), $"{rec.fill:F3}", $"{rec.cut:F3}", $"{rec.clear:F3}", "-", "0.000", "0.000", "0.000" });
-else
-{
-double dist = rec.k - calcRecords[i - 1].k;
-double vF = (rec.fill + calcRecords[i - 1].fill) * 0.5 * dist, vC = (rec.cut + calcRecords[i - 1].cut) * 0.5 * dist, vCl = (rec.clear + calcRecords[i - 1].clear) * 0.5 * dist;
-totDist += dist; totFill += vF; totCut += vC; totClear += vCl;
-rows.Add(new[] { (i + 1).ToString(), LL.hua_Num2K(rec.k), $"{rec.fill:F3}", $"{rec.cut:F3}", $"{rec.clear:F3}", $"{dist:F3}", $"{vF:F3}", $"{vC:F3}", $"{vCl:F3}" });
-}
-}
-rows.Add(new[] { "合计", "-", "-", "-", "-", $"{totDist:F3}", $"{totFill:F3}", $"{totCut:F3}", $"{totClear:F3}" });
-double[] colW = { detailH * 4.5, detailH * 9.5, detailH * 7.5, detailH * 7.5, detailH * 7.5, detailH * 6.5, detailH * 8.5, detailH * 8.5, detailH * 8.5 };
-canvas.AddTable(maxRightGlobalX + cfg.FrameGapMeters * 1.5, 0.0, calcTitle, rows, colW, detailH * 2.6, detailH, L_CALC);
-}
-}
-public static void RunExport(IHdmCanvas canvas, List<(double k, ComputeResult res)> items, HdmPlotConfig cfg, string calcTitle, string? outPath = null)
-{
-Render(canvas, items, cfg, calcTitle);
-canvas.SaveOrFinish(outPath);
-}
+    public void SaveOrFinish(string? outputPath)
+    {
+        FlushGridBuffer();
+        _tr.Commit();
+
+        using (_doc.LockDocument())
+        {
+            _doc.Database.DisableUndoRecording(true);
+            try
+            {
+                _doc.Database.Insert(Matrix3d.Identity, _tempDb, true);
+            }
+            finally
+            {
+                _doc.Database.DisableUndoRecording(false);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _tr.Dispose();
+        _tempDb.Dispose();
+    }
 }
