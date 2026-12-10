@@ -107,6 +107,7 @@ public class SectionResult
     public List<string> LayerAreas { get; set; } = new();
 
     public double[] Bounds { get; set; } = Array.Empty<double>();
+    public List<LLAcad.InterimPeriodResult> InterimPeriods { get; set; } = new();
 }
 
 public class ComputeResult

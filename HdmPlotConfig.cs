@@ -41,6 +41,8 @@ public enum FrameLayoutMode
 public class HdmPlotConfig
 {
     public string LastProjectName { get; set; } = "";
+    public List<string> InterimSurveyFiles { get; set; } = new();
+    public InterimLabelMode InterimLabelStyle { get; set; } = InterimLabelMode.CompactLatestAndTotal;
 public double ClearDepth { get; set; } = 0.30;
 
     public double TitlePaperHeightMm { get; set; } = 5.0;

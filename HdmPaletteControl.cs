@@ -180,7 +180,7 @@ public sealed class HdmPaletteControl : UserControl
 
     private void AddInterimFiles()
     {
-        using var dlg = new OpenFileDialog
+        using var dlg = new System.Windows.Forms.OpenFileDialog
         {
             Title = "选择收方测量文本文件 (支持多选，按顺序作为第1、2...期)",
             Filter = "测量文本 (*.txt;*.csv;*.dat)|*.txt;*.csv;*.dat|所有文件|*.*",
@@ -260,7 +260,7 @@ public sealed class HdmPaletteControl : UserControl
 
     private void PickExcelFile()
     {
-        using var dlg = new OpenFileDialog { Filter = "LL-dna 项目文件 (*.xlsx)|*.xlsx|所有文件|*.*" };
+        using var dlg = new System.Windows.Forms.OpenFileDialog { Filter = "LL-dna 项目文件 (*.xlsx)|*.xlsx|所有文件|*.*" };
         if (dlg.ShowDialog() == DialogResult.OK) LoadProject(dlg.FileName);
     }
 
