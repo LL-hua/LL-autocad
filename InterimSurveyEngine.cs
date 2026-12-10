@@ -111,7 +111,7 @@ public static class InterimSurveyEngine
 
             // 上一期有效底面线（第 1 期默认为清表后原地面线）
             double[][] prevEffective = r.Cleared.Length >= 2 ? r.Cleared : r.Ground;
-            double[][] designEnvelope = r.Design; // 已按交点截断的完整设计包络线(路面+边坡)
+            double[][] designEnvelope = r.LeftSlopeTrimmed.Concat(HdmGeometryHelper.BuildTrueRoadTop(r)).Concat(r.RightSlopeTrimmed).GroupBy(p => Math.Round(p[0], 4)).Select(g => g.First()).OrderBy(p => p[0]).ToArray(); // 已按交点截断的完整设计包络线(路面+边坡)
             double[][] baseGround = r.Cleared.Length >= 2 ? r.Cleared : r.Ground;
 
             var secPeriods = new List<InterimPeriodResult>();
@@ -195,8 +195,7 @@ public static class InterimSurveyEngine
 
         // 衔接交界点（按上一期在 curMinX 处的高程过渡，防止悬空跳变）
         double prevLeftY = LL.FromXgetY(prev, curMinX);
-        if (Math.Abs(prevLeftY - current[0][1]) > 1e-3 && curMinX > prev[0][0])
-            merged.Add(new[] { curMinX - 1e-3, prevLeftY });
+        // 保持自然斜坡过渡，不插入垂直阶梯点
 
         // 中间为本期实测点
         foreach (var p in current)
@@ -204,8 +203,7 @@ public static class InterimSurveyEngine
 
         // 右侧衔接与继承
         double prevRightY = LL.FromXgetY(prev, curMaxX);
-        if (Math.Abs(prevRightY - current[^1][1]) > 1e-3 && curMaxX < prev[^1][0])
-            merged.Add(new[] { curMaxX + 1e-3, prevRightY });
+        // 保持自然斜坡过渡
 
         foreach (var p in prev)
             if (p[0] > curMaxX + 1e-3) merged.Add(new[] { p[0], p[1] });

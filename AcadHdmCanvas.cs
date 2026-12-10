@@ -202,7 +202,7 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
         {
             double charUnits = 0.0;
             for (int i = 0; i < text.Length; i++)
-                charUnits += text[i] > 127 ? 1.0 : 0.62;
+                charUnits += text[i] > 127 ? 1.0 : 0.48;
             double estW = charUnits * h * _widthFactor;
 
             double localDx = (align == 1 || align == 4) ? -estW * 0.5 : (align == 2 ? -estW : 0.0);
@@ -218,6 +218,7 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
             TextString = text,
             TextStyleId = _styleId,
             Height = h,
+            WidthFactor = _widthFactor,
             Rotation = rad,
             Position = new Point3d(px, py, 0),
             LayerId = GetLayerId(layer)
