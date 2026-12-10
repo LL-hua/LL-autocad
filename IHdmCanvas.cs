@@ -14,6 +14,6 @@ public interface IHdmCanvas
     void AddText(string text, double x, double y, double height, string layer, double rotDeg = 0.0, int align = 0);
     void AddTable(double topLeftX, double topLeftY, string title, List<string[]> rows, double[] colWidths, double rowHeight, double textHeight, string layer);
     (double w, double h) MeasureText(string text, double height, double rotDeg);
-    void SetLastEntityAnchor(double station, double centerX, double y0);
+    void SetLastEntityAnchor(double station, double centerX, double y0, double minX, double minY, double maxX, double maxY);
     void SaveOrFinish(string? outputPath);
 }

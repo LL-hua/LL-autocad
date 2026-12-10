@@ -228,14 +228,18 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
         _lastAppendedEntity = tx;
     }
 
-    public void SetLastEntityAnchor(double station, double centerX, double y0)
+    public void SetLastEntityAnchor(double station, double centerX, double y0, double minX, double minY, double maxX, double maxY)
     {
         if (_lastAppendedEntity == null) return;
         using var rb = new ResultBuffer(
             new TypedValue((int)DxfCode.ExtendedDataRegAppName, AnchorRegAppName),
             new TypedValue((int)DxfCode.ExtendedDataReal, station),
             new TypedValue((int)DxfCode.ExtendedDataReal, centerX + _ox),
-            new TypedValue((int)DxfCode.ExtendedDataReal, y0 + _oy)
+            new TypedValue((int)DxfCode.ExtendedDataReal, y0 + _oy),
+            new TypedValue((int)DxfCode.ExtendedDataReal, minX + _ox),
+            new TypedValue((int)DxfCode.ExtendedDataReal, minY + _oy),
+            new TypedValue((int)DxfCode.ExtendedDataReal, maxX + _ox),
+            new TypedValue((int)DxfCode.ExtendedDataReal, maxY + _oy)
         );
         _lastAppendedEntity.XData = rb;
     }
@@ -272,6 +276,20 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
             _doc.Database.DisableUndoRecording(true);
             try
             {
+                using (var trClean = _doc.Database.TransactionManager.StartTransaction())
+                {
+                    var bt = (BlockTable)trClean.GetObject(_doc.Database.BlockTableId, OpenMode.ForRead);
+                    var ms = (BlockTableRecord)trClean.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                    foreach (ObjectId id in ms)
+                    {
+                        if (trClean.GetObject(id, OpenMode.ForRead) is Entity ent && ent.Layer.StartsWith("HDM_", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ent.UpgradeOpen();
+                            ent.Erase();
+                        }
+                    }
+                    trClean.Commit();
+                }
                 _doc.Database.Insert(Matrix3d.Identity, _tempDb, true);
             }
             finally

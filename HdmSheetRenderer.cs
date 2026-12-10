@@ -52,7 +52,7 @@ public static class HdmSheetRenderer
             ? (cfg.ShowBandDesign ? 1 : 0) + (cfg.ShowBandDesignWidth ? 1 : 0) + (cfg.ShowBandGround ? 1 : 0) + (cfg.ShowBandOffset ? 1 : 0) : 0;
         double bandTotalH = bandRows * bandRowH;
 
-        int maxInterimCount = validResults.Count > 0 ? validResults.Max(r => r.InterimPeriods.Count) : 0;
+        int maxInterimCount = Math.Max(cfg.InterimSurveyFiles?.Count ?? 0, validResults.Count > 0 ? validResults.Max(r => r.InterimPeriods.Count) : 0);
         int extraTextLines = 0;
         if (cfg.ShowStationAndArea && maxInterimCount > 0)
         {
@@ -192,7 +192,7 @@ public static class HdmSheetRenderer
 
             double cTopY = MapY(maxY) + detailH * 0.8, cBotY = MapY(Math.Min(minY, gridBotWorldY)) - detailH * 0.8;
             canvas.AddLine(MapX(0), cTopY, MapX(0), cBotY, L_CENTER);
-            canvas.SetLastEntityAnchor(st, centerX, y0Base);
+            canvas.SetLastEntityAnchor(st, centerX, y0Base, leftBoxX - 2.0, currentTopY - slot.blockH - 1.0, rightBoxX + 2.0, currentTopY + 1.0);
 
             if (cfg.ShowCrossSlope)
                 foreach (var (mx, my, sp, ang) in HdmGeometryHelper.GetRoadSlabSlopes(r))
