@@ -192,7 +192,7 @@ public static class HdmSheetRenderer
 
             double cTopY = MapY(maxY) + detailH * 0.8, cBotY = MapY(Math.Min(minY, gridBotWorldY)) - detailH * 0.8;
             canvas.AddLine(MapX(0), cTopY, MapX(0), cBotY, L_CENTER);
-            canvas.SetLastEntityAnchor(st, centerX, y0Base, leftBoxX - 2.0, currentTopY - slot.blockH - 1.0, rightBoxX + 2.0, currentTopY + 1.0);
+            canvas.SetLastEntityAnchor(st, centerX, y0Base, leftBoxX - 3.0, currentTopY - slot.blockH - 3.0, rightBoxX + 3.0, currentTopY + 3.0);
 
             if (cfg.ShowCrossSlope)
                 foreach (var (mx, my, sp, ang) in HdmGeometryHelper.GetRoadSlabSlopes(r))

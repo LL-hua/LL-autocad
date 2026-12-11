@@ -22,7 +22,7 @@ public sealed class CadPluginApp : IExtensionApplication
     private static readonly List<CommandCallback> _keepAlive = new();
 
     public void Initialize() { AppDomain.CurrentDomain.AssemblyResolve += (_, a) => { var n = new System.Reflection.AssemblyName(a.Name).Name + ".dll"; using var s = typeof(CadPluginApp).Assembly.GetManifestResourceStream("Embedded." + n); if (s == null) return null; var b = new byte[s.Length]; s.Read(b, 0, b.Length); return System.Reflection.Assembly.Load(b); }; Application.Idle += OnFirstIdle;
-        HdmDynamicReactor.Start(); }
+         }
     public void Terminate() { }
 
     private static void OnFirstIdle(object? sender, EventArgs e)

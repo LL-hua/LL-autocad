@@ -198,21 +198,6 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
         double rad = rotDeg * Math.PI / 180.0;
         double px = x + _ox, py = y + _oy;
 
-        if (align != 0)
-        {
-            double charUnits = 0.0;
-            for (int i = 0; i < text.Length; i++)
-                charUnits += text[i] > 127 ? 1.0 : 0.48;
-            double estW = charUnits * h * _widthFactor;
-
-            double localDx = (align == 1 || align == 4) ? -estW * 0.5 : (align == 2 ? -estW : 0.0);
-            double localDy = (align == 4) ? -h * 0.5 : 0.0;
-
-            double cos = Math.Cos(rad), sin = Math.Sin(rad);
-            px += localDx * cos - localDy * sin;
-            py += localDx * sin + localDy * cos;
-        }
-
         var tx = new DBText
         {
             TextString = text,
@@ -223,6 +208,12 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
             Position = new Point3d(px, py, 0),
             LayerId = GetLayerId(layer)
         };
+        if (align != 0)
+        {
+            tx.HorizontalMode = (align == 1 || align == 4) ? TextHorizontalMode.TextCenter : (align == 2 ? TextHorizontalMode.TextRight : TextHorizontalMode.TextLeft);
+            tx.VerticalMode = align == 4 ? TextVerticalMode.TextVerticalMid : TextVerticalMode.TextBase;
+            tx.AlignmentPoint = new Point3d(px, py, 0);
+        }
         _ms.AppendEntity(tx);
         _tr.AddNewlyCreatedDBObject(tx, true);
         _lastAppendedEntity = tx;

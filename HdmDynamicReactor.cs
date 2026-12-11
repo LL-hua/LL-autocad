@@ -26,45 +26,6 @@ public sealed class SectionTerritory
 public static class HdmDynamicReactor
 {
     public static bool Suppress = false;
-    private static bool _enabled = true;
-    private static bool _isUpdating = false;
-    private static readonly HashSet<Database> _hookedDbs = new();
-    private static readonly HashSet<ObjectId> _dirtyIds = new();
-    private static readonly HashSet<string> _watchLayers = new(StringComparer.OrdinalIgnoreCase)
-        { "HDM_原地面线", "HDM_设计路面线", "HDM_设计边坡线" };
-
-    public static void Start()
-    {
-        Application.DocumentManager.DocumentCreated += (_, e) => HookDb(e.Document?.Database);
-        foreach (Document doc in Application.DocumentManager) HookDb(doc.Database);
-        Application.Idle += OnIdle;
-    }
-
-    public static void DetachAll()
-    {
-        foreach (var db in _hookedDbs) { db.ObjectModified -= OnDbChanged; db.ObjectAppended -= OnDbChanged; }
-    }
-
-    public static void AttachAll()
-    {
-        foreach (var db in _hookedDbs) { db.ObjectModified -= OnDbChanged; db.ObjectAppended -= OnDbChanged; db.ObjectModified += OnDbChanged; db.ObjectAppended += OnDbChanged; }
-    }
-
-    private static void HookDb(Database? db)
-    {
-        if (db == null || !_hookedDbs.Add(db)) return;
-        db.ObjectModified += OnDbChanged;
-        db.ObjectAppended += OnDbChanged;
-    }
-
-    private static bool IsWatchedLayer(string layer)
-        => _watchLayers.Contains(layer) || layer.StartsWith("HDM_计量_", StringComparison.OrdinalIgnoreCase);
-
-    private static void OnDbChanged(object sender, ObjectEventArgs e)
-    {
-        if (!_enabled || _isUpdating || Suppress) return;
-        if (e.DBObject is Curve cv && !cv.ObjectId.IsNull && IsWatchedLayer(cv.Layer)) _dirtyIds.Add(cv.ObjectId);
-    }
 
     private static List<SectionTerritory> LoadTerritoriesFromDb(Database db, Transaction tr)
     {
@@ -84,42 +45,6 @@ public static class HdmDynamicReactor
         return list;
     }
 
-    private static void OnIdle(object? sender, EventArgs e)
-    {
-        if (_dirtyIds.Count == 0 || _isUpdating) return;
-        var ids = _dirtyIds.ToList(); _dirtyIds.Clear();
-        var doc = Application.DocumentManager.MdiActiveDocument;
-        if (doc == null) return;
-        _isUpdating = true;
-        try
-        {
-            using (doc.LockDocument())
-            using (var tr = doc.Database.TransactionManager.StartTransaction())
-            {
-                var territories = LoadTerritoriesFromDb(doc.Database, tr);
-                if (territories.Count == 0) { tr.Commit(); return; }
-                var hitTerritories = new HashSet<SectionTerritory>();
-                foreach (var id in ids)
-                {
-                    if (id.IsErased || tr.GetObject(id, OpenMode.ForRead) is not Curve cv || !IsWatchedLayer(cv.Layer)) continue;
-                    try { var ext = cv.GeometricExtents; var hit = territories.FirstOrDefault(t => t.Contains((ext.MinPoint.X + ext.MaxPoint.X) * 0.5, (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5)); if (hit != null) hitTerritories.Add(hit); } catch { }
-                }
-                if (hitTerritories.Count > 0)
-                {
-                    var cfg = HdmPlotConfig.Load();
-                    double cd = cfg.ClearDepth > 0 ? cfg.ClearDepth : 0.30;
-                    foreach (var ter in hitTerritories) RecalcTerritory(doc, tr, ter, cd, cfg, silent: false);
-                }
-                tr.Commit();
-            }
-        }
-        catch (System.Exception ex) { doc.Editor.WriteMessage($"\n[LL-autocad] 动态重算异常: {ex.Message}\n"); }
-        finally { _isUpdating = false; }
-    }
-
-    [CommandMethod("LL_AUTO_AREA")]
-    public static void ToggleAutoArea() { _enabled = !_enabled; Application.DocumentManager.MdiActiveDocument?.Editor.WriteMessage($"\n[LL-autocad] 断面修改自动重算面积已{(_enabled ? "开启" : "关闭")}\n"); }
-
     [CommandMethod("LL_RECALC", CommandFlags.Modal | CommandFlags.Session)]
     public static void RecalcSelected()
     {
@@ -127,27 +52,37 @@ public static class HdmDynamicReactor
         if (doc == null) return;
         var sel = doc.Editor.GetSelection(new PromptSelectionOptions { MessageForAdding = "\n请框选要重算面积的横断面: " });
         if (sel.Status != PromptStatus.OK) return;
-        _isUpdating = true;
+
         try
         {
             using (doc.LockDocument())
             using (var tr = doc.Database.TransactionManager.StartTransaction())
             {
                 var territories = LoadTerritoriesFromDb(doc.Database, tr);
+                if (territories.Count == 0) { doc.Editor.WriteMessage("\n[LL-autocad] 未找到有效的横断面中桩锚点。\n"); tr.Commit(); return; }
+
                 var hitTerritories = new HashSet<SectionTerritory>();
                 foreach (SelectedObject so in sel.Value)
                 {
                     if (so == null || so.ObjectId.IsErased || tr.GetObject(so.ObjectId, OpenMode.ForRead) is not Entity ent) continue;
-                    try { var ext = ent.GeometricExtents; var hit = territories.FirstOrDefault(t => t.Contains((ext.MinPoint.X + ext.MaxPoint.X) * 0.5, (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5)); if (hit != null) hitTerritories.Add(hit); } catch { }
+                    try
+                    {
+                        var ext = ent.GeometricExtents;
+                        var hit = territories.FirstOrDefault(t => t.Contains((ext.MinPoint.X + ext.MaxPoint.X) * 0.5, (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5));
+                        if (hit != null) hitTerritories.Add(hit);
+                    }
+                    catch { }
                 }
+
                 var cfg = HdmPlotConfig.Load();
                 double cd = cfg.ClearDepth > 0 ? cfg.ClearDepth : 0.30;
-                foreach (var ter in hitTerritories) RecalcTerritory(doc, tr, ter, cd, cfg, silent: false);
+                foreach (var ter in hitTerritories) RecalcTerritory(doc, tr, ter, cd, cfg);
+
+                doc.Editor.WriteMessage($"\n[LL-autocad] 已完成 {hitTerritories.Count} 个横断面的面积重算更新。\n");
                 tr.Commit();
             }
         }
-        catch (System.Exception ex) { doc.Editor.WriteMessage($"\n[LL-autocad] 批量重算异常: {ex.Message}\n"); }
-        finally { _isUpdating = false; }
+        catch (System.Exception ex) { doc.Editor.WriteMessage($"\n[LL-autocad] 重算异常: {ex.Message}\n"); }
     }
 
     private static List<double[]> ExtractCurvePts(Curve cv)
@@ -158,7 +93,7 @@ public static class HdmDynamicReactor
         return list;
     }
 
-    private static void RecalcTerritory(Document doc, Transaction tr, SectionTerritory ter, double clearDepth, HdmPlotConfig cfg, bool silent)
+    private static void RecalcTerritory(Document doc, Transaction tr, SectionTerritory ter, double clearDepth, HdmPlotConfig cfg)
     {
         var bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
         var ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
@@ -256,6 +191,5 @@ public static class HdmDynamicReactor
                 }
             }
         }
-        if (!silent) doc.Editor.WriteMessage($"\n[LL-autocad] {kStr} 领地重算完成: 填={fill:F3}㎡, 挖={cut:F3}㎡, 清={clear:F3}㎡\n");
     }
 }
