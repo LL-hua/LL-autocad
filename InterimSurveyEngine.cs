@@ -71,15 +71,13 @@ public static class InterimSurveyEngine
         IReadOnlyList<string> filePaths,
         double stationTolerance = 3.0)
     {
-        if (items == null || items.Count == 0 || filePaths == null || filePaths.Count == 0)
-            return;
+        if (items == null || items.Count == 0 || filePaths == null || filePaths.Count == 0) return;
 
         var periodMeshes = new List<(int idx, string name, double[][] mesh, double minK, double maxK)>();
         for (int p = 0; p < filePaths.Count; p++)
         {
             string path = filePaths[p];
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
-
             double[][] rawXyz = LoadSurveyPointsFromFile(path);
             if (rawXyz.Length == 0) continue;
 
@@ -90,14 +88,12 @@ public static class InterimSurveyEngine
             string name = Path.GetFileNameWithoutExtension(path);
             periodMeshes.Add((p + 1, name, validPts, validPts[0][0], validPts[validPts.Length - 1][0]));
         }
-
         if (periodMeshes.Count == 0) return;
 
         foreach (var (k, cr) in items)
         {
             if (!cr.Success || cr.Result == null) continue;
             var r = cr.Result;
-
             double[][] baseGround = r.Cleared.Length >= 2 ? r.Cleared : r.Ground;
             double[][] prevEffective = baseGround;
             double[][] designEnvelope = r.Design;
@@ -105,9 +101,7 @@ public static class InterimSurveyEngine
 
             foreach (var pm in periodMeshes)
             {
-                if (k < pm.minK - stationTolerance || k > pm.maxK + stationTolerance)
-                    continue;
-
+                if (k < pm.minK - stationTolerance || k > pm.maxK + stationTolerance) continue;
                 double[][] rawSlice = LL.GetMatchedBZ(pm.mesh, k, stationTolerance);
                 if (rawSlice.Length < 2) continue;
 
@@ -127,27 +121,9 @@ public static class InterimSurveyEngine
         double[][] baseGround,
         double[][] designEnvelope)
     {
-        // 1. 局部收方首尾平滑拼接（无垂直断崖跳变）
-        double[][] spliced = SpliceWithPrevious(rawSlice, prevEffective);
-
-        // 2. 注入设计轮廓特征角点（防止边坡平台、变坡点被稀疏测量点切角）
-        double[][] withFeatures = InjectDesignFeatureXs(spliced, designEnvelope);
-
-        // 3. 双向交点加密：同时插入与设计轮廓、清表原地面的精确交点
-        double[][] densified = InsertSegmentIntersections(withFeatures, designEnvelope);
-        densified = InsertSegmentIntersections(densified, baseGround);
-
-        // 4. 超挖超填上下钳制（设计坡脚内严格钳制，坡脚外自然贴合原地面过渡）
-        double[][] effective = ClampToDesignEnvelope(densified, baseGround, designEnvelope);
-
-        // 5. 套用核心面积公式（传入 extendDist = 8.0 自动求交截断坡脚）
-        double[] cfPeriod = LL.hua_CutAndFillArea(prevEffective, effective, 8.0);
-        double pFill = Math.Abs(cfPeriod[0]);
-        double pCut = Math.Abs(cfPeriod[1]);
-
-        double[] cfCum = LL.hua_CutAndFillArea(baseGround, effective, 8.0);
-        double cFill = Math.Abs(cfCum[0]);
-        double cCut = Math.Abs(cfCum[1]);
+        double[][] effective = BuildEnclosedEffectiveLine(rawSlice, prevEffective, baseGround, designEnvelope);
+        var (pFill, pCut) = CalcDeltaArea(prevEffective, effective);
+        var (cFill, cCut) = CalcDeltaArea(baseGround, effective);
 
         return new InterimPeriodResult
         {
@@ -162,48 +138,66 @@ public static class InterimSurveyEngine
         };
     }
 
-    private static double[][] SpliceWithPrevious(double[][] current, double[][] prev)
+    /// <summary>
+    /// 三线直接围合：仅在设计轮廓与清表原地面围成的封闭包络区内有效，两侧自然顺接设计边坡与平台
+    /// </summary>
+    private static double[][] BuildEnclosedEffectiveLine(double[][] rawSlice, double[][] prevEff, double[][] ground, double[][] design)
     {
-        if (prev == null || prev.Length < 2) return current;
-        double curMinX = current[0][0], curMaxX = current[current.Length - 1][0];
-        var merged = new List<double[]>();
+        if (design.Length < 2 || ground.Length < 2) return rawSlice;
+        double dMinX = design[0][0], dMaxX = design[design.Length - 1][0];
+        double rMinX = rawSlice[0][0], rMaxX = rawSlice[rawSlice.Length - 1][0];
 
-        foreach (var p in prev)
-            if (p[0] < curMinX - 1e-3) merged.Add(new[] { p[0], p[1] });
-
-        foreach (var p in current)
-            merged.Add(new[] { p[0], p[1] });
-
-        foreach (var p in prev)
-            if (p[0] > curMaxX + 1e-3) merged.Add(new[] { p[0], p[1] });
-
-        return merged.ToArray();
-    }
-
-    private static double[][] InjectDesignFeatureXs(double[][] line, double[][] design)
-    {
-        if (line.Length < 2 || design.Length < 2) return line;
-        double minX = line[0][0], maxX = line[line.Length - 1][0];
-        var pts = line.Select(p => new[] { p[0], p[1] }).ToList();
-
-        foreach (var dp in design)
+        var xSet = new SortedSet<double>();
+        void AddX(double x)
         {
-            if (dp[0] > minX + 1e-3 && dp[0] < maxX - 1e-3)
-                pts.Add(new[] { dp[0], LL.FromXgetY(line, dp[0]) });
+            foreach (double ex in xSet) if (Math.Abs(ex - x) < 1e-4) return;
+            xSet.Add(x);
         }
 
-        pts.Sort((a, b) => a[0].CompareTo(b[0]));
-        var clean = new List<double[]> { pts[0] };
-        for (int i = 1; i < pts.Count; i++)
-            if (Math.Abs(pts[i][0] - clean[clean.Count - 1][0]) > 1e-4) clean.Add(pts[i]);
-        return clean.ToArray();
+        foreach (var p in prevEff) AddX(p[0]);
+        foreach (var p in ground) AddX(p[0]);
+        foreach (var p in design) AddX(p[0]);
+        foreach (var p in rawSlice) AddX(p[0]);
+
+        foreach (var ix in GetAllIntersectionXs(rawSlice, design)) AddX(ix);
+        foreach (var ix in GetAllIntersectionXs(rawSlice, ground)) AddX(ix);
+        foreach (var ix in GetAllIntersectionXs(rawSlice, prevEff)) AddX(ix);
+
+        var res = new List<double[]>();
+        foreach (double x in xSet)
+        {
+            double yg = LL.FromXgetY(ground, x);
+            double yp = LL.FromXgetY(prevEff, x);
+
+            // 1. 设计坡脚外侧：严格贴合原地面，不产生垂直断崖
+            if (x <= dMinX + 1e-4 || x >= dMaxX - 1e-4)
+            {
+                res.Add(new[] { x, yg });
+                continue;
+            }
+
+            double yd = LL.FromXgetY(design, x);
+
+            // 2. 收方线未覆盖到的两侧边坡区域：顺着设计边坡/平台自然收坡至上次计量线
+            if (x < rMinX - 1e-4 || x > rMaxX + 1e-4)
+            {
+                double slopeY = yd >= yg ? Math.Min(yp, yd) : Math.Max(yp, yd);
+                res.Add(new[] { x, slopeY });
+                continue;
+            }
+
+            // 3. 收方覆盖区内部：严格约束在 [清表地面, 设计轮廓(含边坡与平台)] 封闭框内
+            double yr = LL.FromXgetY(rawSlice, x);
+            double effY = yd >= yg
+                ? Math.Min(Math.Max(yr, yg), yd)
+                : Math.Max(Math.Min(yr, yg), yd);
+            res.Add(new[] { x, effY });
+        }
+        return res.ToArray();
     }
 
-    private static double[][] InsertSegmentIntersections(double[][] lineA, double[][] lineB)
+    private static IEnumerable<double> GetAllIntersectionXs(double[][] lineA, double[][] lineB)
     {
-        if (lineA.Length < 2 || lineB.Length < 2) return lineA;
-        var pts = lineA.Select(p => new[] { p[0], p[1] }).ToList();
-
         for (int i = 0; i < lineA.Length - 1; i++)
         {
             double x1 = lineA[i][0], y1 = lineA[i][1], x2 = lineA[i + 1][0], y2 = lineA[i + 1][1];
@@ -216,39 +210,45 @@ public static class InterimSurveyEngine
                 double t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
                 double u = ((x1 - x3) * (y1 - y2) - (y1 - y3) * (x1 - x2)) / denom;
                 if (t > 1e-5 && t < 1.0 - 1e-5 && u >= 0.0 && u <= 1.0)
-                    pts.Add(new[] { x1 + t * (x2 - x1), y1 + t * (y2 - y1) });
+                    yield return x1 + t * (x2 - x1);
             }
         }
-
-        pts.Sort((a, b) => a[0].CompareTo(b[0]));
-        var clean = new List<double[]> { pts[0] };
-        for (int i = 1; i < pts.Count; i++)
-            if (Math.Abs(pts[i][0] - clean[clean.Count - 1][0]) > 1e-4) clean.Add(pts[i]);
-        return clean.ToArray();
     }
 
-    private static double[][] ClampToDesignEnvelope(double[][] pts, double[][] ground, double[][] design)
+    /// <summary>
+    /// 公共节点无盲区面积积分（通吃平行线、多级边坡平台、局部重合及交叉）
+    /// </summary>
+    private static (double fill, double cut) CalcDeltaArea(double[][] bottomLine, double[][] topLine)
     {
-        double dMinX = design[0][0], dMaxX = design[design.Length - 1][0];
-        var res = new double[pts.Length][];
+        if (bottomLine.Length < 2 || topLine.Length < 2) return (0.0, 0.0);
 
-        for (int i = 0; i < pts.Length; i++)
+        var xs = new SortedSet<double>();
+        void AddX(double x)
         {
-            double x = pts[i][0], y = pts[i][1];
-            double yg = LL.FromXgetY(ground, x);
-
-            if (x <= dMinX + 1e-4 || x >= dMaxX - 1e-4)
-            {
-                res[i] = new[] { x, yg };
-                continue;
-            }
-
-            double yd = LL.FromXgetY(design, x);
-            double clampedY = yd >= yg
-                ? Math.Min(Math.Max(y, yg), yd)
-                : Math.Max(Math.Min(y, yg), yd);
-            res[i] = new[] { x, clampedY };
+            foreach (double ex in xs) if (Math.Abs(ex - x) < 1e-4) return;
+            xs.Add(x);
         }
-        return res;
+
+        foreach (var p in bottomLine) AddX(p[0]);
+        foreach (var p in topLine) AddX(p[0]);
+        foreach (var ix in GetAllIntersectionXs(bottomLine, topLine)) AddX(ix);
+
+        var xArr = xs.ToArray();
+        double fill = 0.0, cut = 0.0;
+
+        for (int i = 0; i < xArr.Length - 1; i++)
+        {
+            double x0 = xArr[i], x1 = xArr[i + 1];
+            double dx = x1 - x0;
+            if (dx <= 1e-6) continue;
+
+            double dy0 = LL.FromXgetY(topLine, x0) - LL.FromXgetY(bottomLine, x0);
+            double dy1 = LL.FromXgetY(topLine, x1) - LL.FromXgetY(bottomLine, x1);
+            double area = (dy0 + dy1) * 0.5 * dx;
+
+            if (area > 0) fill += area;
+            else if (area < 0) cut += -area;
+        }
+        return (Math.Round(fill, 4), Math.Round(cut, 4));
     }
 }
