@@ -31,6 +31,8 @@ public sealed class CadPluginApp : IExtensionApplication
         try
         {
             EnsureTemplates();
+            CadRibbonBuilder.Build();
+            Application.SystemVariableChanged += (_, sv) => { if (sv.Name.Equals("WSCURRENT", StringComparison.OrdinalIgnoreCase)) CadRibbonBuilder.Build(); };
             int n = RegisterAll();
             Application.DocumentManager.MdiActiveDocument?.Editor.WriteMessage(
                 $"\n[LL-autocad] 已就绪，注册 {n} 个 JS 命令: {string.Join(", ", _cmds)}（输入 LL_RELOAD 热刷新）\n");
