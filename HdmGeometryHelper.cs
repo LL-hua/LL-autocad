@@ -220,7 +220,7 @@ public class HdmPreviewPanel : Panel
         int bandRows = Config.StyleMode == AnnotationStyleMode.DataBandBottom
             ? (Config.ShowBandDesign ? 1 : 0) + (Config.ShowBandDesignWidth ? 1 : 0) + (Config.ShowBandGround ? 1 : 0) + (Config.ShowBandOffset ? 1 : 0) : 0;
         double wf0 = Math.Max(0.4, Math.Min(1.5, Config.TextWidthFactor));
-        double estRowH = Math.Max(detailH * 5.8, detailH * 8.5 * wf0 + detailH * 1.2);
+        double estRowH = Math.Max(detailH * 5.8, detailH * 10.5 * wf0 + detailH * 1.8);
         double extraBot = bandRows * estRowH + titleH * 2.5 + 1.5;
 
         double worldW = Math.Max(6.0, (maxX - minX) + 6.0);
@@ -321,7 +321,7 @@ public class HdmPreviewPanel : Panel
             double headSplitX = Math.Min(gMinX, Math.Min(designXs.First(), groundXs.First()) - detailH * 0.8);
             double leftX = headSplitX - Math.Max(detailH * 4.5, maxHeadW);
             double rightX = Math.Max(gMaxX, Math.Max(designXs.Last(), groundXs.Last()) + detailH * 1.2);
-            double rowH = Math.Max(detailH * 5.8, detailH * 8.5 * wf + detailH * 1.2);
+            double rowH = Math.Max(detailH * 5.8, detailH * 10.5 * wf + detailH * 1.8);
             double bandTop = botY - detailH * 0.2;
             botY = bandTop - bandRows * rowH;
             using var penBand = new Pen(fg, 1.1f);

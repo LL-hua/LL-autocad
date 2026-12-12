@@ -44,7 +44,7 @@ public static class HdmSheetRenderer
 
         double titleH = cfg.ModelTitleTextHeight, detailH = cfg.ModelDetailTextHeight;
         double pad2mm = 2.0 * (cfg.ScaleDenominator / 1000.0);
-        double vertElevH = 8.0 * (detailH * 0.9) * 0.60;
+        double wf = Math.Max(0.4, Math.Min(1.5, cfg.TextWidthFactor)); double hText = detailH * 0.9; double maxElev = validResults.Count > 0 ? validResults.Max(r => Math.Max(Math.Abs(r.Bounds[1]), Math.Abs(r.Bounds[3]))) : 999.0; int elevChars = $"{maxElev:F3}".Length + 1; double vertElevH = Math.Max(4.0 * hText, elevChars * hText * wf * 0.72);
         double bandRowH = vertElevH + pad2mm * 2.0;
         double maxHeaderW = (detailH * 0.9) * 1.2 + pad2mm * 2.0;
 
