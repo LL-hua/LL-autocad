@@ -213,6 +213,7 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
             tx.HorizontalMode = (align == 1 || align == 4) ? TextHorizontalMode.TextCenter : (align == 2 ? TextHorizontalMode.TextRight : TextHorizontalMode.TextLeft);
             tx.VerticalMode = align == 4 ? TextVerticalMode.TextVerticalMid : TextVerticalMode.TextBase;
             tx.AlignmentPoint = new Point3d(px, py, 0);
+            tx.AdjustAlignment(_tempDb);
         }
         _ms.AppendEntity(tx);
         _tr.AddNewlyCreatedDBObject(tx, true);
@@ -281,7 +282,7 @@ public sealed class AcadHdmCanvas : IHdmCanvas, IDisposable
                     }
                     trClean.Commit();
                 }
-                _doc.Database.Insert(Matrix3d.Identity, _tempDb, true);
+                _doc.Database.Insert(Matrix3d.Identity, _tempDb, false);
             }
             finally
             {

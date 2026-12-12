@@ -218,36 +218,47 @@ public static class InterimSurveyEngine
     /// <summary>
     /// 公共节点无盲区面积积分（通吃平行线、多级边坡平台、局部重合及交叉）
     /// </summary>
-    private static (double fill, double cut) CalcDeltaArea(double[][] bottomLine, double[][] topLine)
+    private static (double fill, double cut) CalcDeltaArea(double[][] baseLine, double[][] topLine)
     {
-        if (bottomLine.Length < 2 || topLine.Length < 2) return (0.0, 0.0);
-
-        var xs = new SortedSet<double>();
-        void AddX(double x)
+        if (baseLine == null || topLine == null || baseLine.Length < 2 || topLine.Length < 2) return (0.0, 0.0);
+        int lenA = topLine.Length, lenB = baseLine.Length;
+        var xys = new List<(double x, double y, int iSeg, int jSeg)>();
+        for (int i = 0; i < lenA - 1; i++)
         {
-            foreach (double ex in xs) if (Math.Abs(ex - x) < 1e-4) return;
-            xs.Add(x);
+            double x1 = topLine[i][0], y1 = topLine[i][1], x2 = topLine[i + 1][0], y2 = topLine[i + 1][1];
+            for (int j = 0; j < lenB - 1; j++)
+            {
+                double x3 = baseLine[j][0], y3 = baseLine[j][1], x4 = baseLine[j + 1][0], y4 = baseLine[j + 1][1];
+                double denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+                if (Math.Abs(denom) < 1e-12)
+                {
+                    if (Math.Abs(x1 - x3) < 1e-5 && Math.Abs(y1 - y3) < 1e-5) xys.Add((x1, y1, i, j));
+                    if (i == lenA - 2 && j == lenB - 2 && Math.Abs(x2 - x4) < 1e-5 && Math.Abs(y2 - y4) < 1e-5) xys.Add((x2, y2, i, j));
+                    continue;
+                }
+                double t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
+                double u = ((x1 - x3) * (y1 - y2) - (y1 - y3) * (x1 - x2)) / denom;
+                if (t >= -1e-6 && t <= 1.0 + 1e-6 && u >= -1e-6 && u <= 1.0 + 1e-6)
+                {
+                    t = Math.Max(0.0, Math.Min(1.0, t));
+                    xys.Add((x1 + t * (x2 - x1), y1 + t * (y2 - y1), i, j));
+                }
+            }
         }
-
-        foreach (var p in bottomLine) AddX(p[0]);
-        foreach (var p in topLine) AddX(p[0]);
-        foreach (var ix in GetAllIntersectionXs(bottomLine, topLine)) AddX(ix);
-
-        var xArr = xs.ToArray();
+        xys.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.iSeg.CompareTo(b.iSeg));
+        var dedup = new List<(double x, double y, int iSeg, int jSeg)>();
+        foreach (var pt in xys)
+            if (dedup.Count == 0 || Math.Abs(pt.x - dedup[^1].x) > 1e-5 || Math.Abs(pt.y - dedup[^1].y) > 1e-5) dedup.Add(pt);
         double fill = 0.0, cut = 0.0;
-
-        for (int i = 0; i < xArr.Length - 1; i++)
+        for (int idx = 0; idx < dedup.Count - 1; idx++)
         {
-            double x0 = xArr[i], x1 = xArr[i + 1];
-            double dx = x1 - x0;
-            if (dx <= 1e-6) continue;
-
-            double dy0 = LL.FromXgetY(topLine, x0) - LL.FromXgetY(bottomLine, x0);
-            double dy1 = LL.FromXgetY(topLine, x1) - LL.FromXgetY(bottomLine, x1);
-            double area = (dy0 + dy1) * 0.5 * dx;
-
-            if (area > 0) fill += area;
-            else if (area < 0) cut += -area;
+            var xy0 = dedup[idx]; var xy1 = dedup[idx + 1];
+            double px = xy0.x, py = xy0.y, sa = 0.0;
+            for (int k = xy0.iSeg + 1; k <= xy1.iSeg; k++) { sa += px * topLine[k][1] - py * topLine[k][0]; px = topLine[k][0]; py = topLine[k][1]; }
+            sa += px * xy1.y - py * xy1.x; px = xy1.x; py = xy1.y;
+            for (int k = xy1.jSeg; k > xy0.jSeg; k--) { sa += px * baseLine[k][1] - py * baseLine[k][0]; px = baseLine[k][0]; py = baseLine[k][1]; }
+            sa += px * xy0.y - py * xy0.x;
+            if (sa < 0) fill += -sa * 0.5; else if (sa > 0) cut += sa * 0.5;
         }
         return (Math.Round(fill, 4), Math.Round(cut, 4));
     }

@@ -165,6 +165,7 @@ public static class HdmDynamicReactor
                 var pRes = InterimSurveyEngine.ComputeSinglePeriod(idx, pName, curPts, prevEff, baseGround, designEnvArr);
                 periodResults.Add(pRes);
                 prevEff = pRes.EffectivePoints;
+                foreach (ObjectId eid in ms) { if (!eid.IsErased && tr.GetObject(eid, OpenMode.ForRead) is Polyline epl && epl.Layer.Equals($"HDM_计量_{idx:D2}_{pName}", StringComparison.OrdinalIgnoreCase) && ter.Contains((epl.GeometricExtents.MinPoint.X + epl.GeometricExtents.MaxPoint.X) * 0.5, (epl.GeometricExtents.MinPoint.Y + epl.GeometricExtents.MaxPoint.Y) * 0.5)) { epl.UpgradeOpen(); while (epl.NumberOfVertices > 0) epl.RemoveVertexAt(0); for (int k = 0; k < pRes.EffectivePoints.Length; k++) epl.AddVertexAt(k, new Point2d(pRes.EffectivePoints[k][0], pRes.EffectivePoints[k][1]), 0, 0, 0); } }
             }
             if (periodResults.Count > 0)
             {

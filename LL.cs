@@ -1645,6 +1645,7 @@ public static double[][] hua_Fs_Batch(double[][] pqx, double[][] xy)
 
     public static double[] hua_CutAndFillArea(double[][] dmx, double[][] sjx, double extendDist)
     {
+        dmx = System.Array.ConvertAll(dmx, pt => new double[] { pt[0], pt[1] });
         if (extendDist > 0 && dmx.Length >= 2)
         {
             int n = dmx.Length;
