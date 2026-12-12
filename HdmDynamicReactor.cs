@@ -45,6 +45,44 @@ public static class HdmDynamicReactor
         return list;
     }
 
+    [CommandMethod("LL_EXPORT_ANCHORS", CommandFlags.Modal | CommandFlags.Session)]
+    public static void ExportAnchorsCsv()
+    {
+        var doc = Application.DocumentManager.MdiActiveDocument;
+        if (doc == null) return;
+        string? outPath = CadDrawHelper.PickSaveFile("CSV 锚点表 (*.csv)|*.csv");
+        if (string.IsNullOrEmpty(outPath)) return;
+        using (doc.LockDocument())
+        using (var tr = doc.Database.TransactionManager.StartTransaction())
+        {
+            var ters = LoadTerritoriesFromDb(doc.Database, tr).OrderBy(t => t.Station).ToList();
+            var bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
+            var ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+            var roadLines = new List<Curve>();
+            foreach (ObjectId id in ms)
+                if (!id.IsErased && tr.GetObject(id, OpenMode.ForRead) is Curve cv && cv.Layer.Equals("HDM_设计路面线", StringComparison.OrdinalIgnoreCase))
+                    roadLines.Add(cv);
+            var lines = new List<string> { "桩号,数字桩号,中心绝对X,零高程基准Y,设计中桩高程,设计中桩绝对Y" };
+            foreach (var t in ters)
+            {
+                double desAbsY = t.Y0Base;
+                foreach (var rl in roadLines)
+                {
+                    var ext = rl.GeometricExtents;
+                    if (t.Contains((ext.MinPoint.X + ext.MaxPoint.X) * 0.5, (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5))
+                    {
+                        var pts = ExtractCurvePts(rl).ToArray();
+                        if (pts.Length >= 2) { desAbsY = LL.FromXgetY(pts, t.CenterX); break; }
+                    }
+                }
+                lines.Add($"{LL.hua_Num2K(t.Station)},{t.Station:F3},{t.CenterX:F4},{t.Y0Base:F4},{(desAbsY - t.Y0Base):F3},{desAbsY:F4}");
+            }
+            System.IO.File.WriteAllLines(outPath, lines, new System.Text.UTF8Encoding(true));
+            doc.Editor.WriteMessage($"\n[LL-autocad] 已导出 {ters.Count} 个断面锚点至: {outPath}\n");
+            tr.Commit();
+        }
+    }
+
     [CommandMethod("LL_RECALC", CommandFlags.Modal | CommandFlags.Session)]
     public static void RecalcSelected()
     {
