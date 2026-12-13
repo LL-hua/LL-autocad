@@ -1,0 +1,25 @@
+name: Build LL-autocad
+on:
+  push:
+    branches: [ main ]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build LLAcad.csproj -c Release /p:NuGetAudit=false
+      - run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item bin/Release/net48/LLAcad.dll dist/LLAcad_CAD2014-2024_net48.dll -Force
+          Copy-Item bin/Release/net8.0-windows/LLAcad.dll dist/LLAcad_CAD2025+_net8.dll -Force
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: LL-autocad 最新编译版
+          files: dist/*
+          make_latest: true
